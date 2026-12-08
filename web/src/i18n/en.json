@@ -1,0 +1,27 @@
+{
+    "brand": { "tagline": "ගමේ රසට - ගමේ කෑම", "branch": "Embuldeniya" },
+  "branch": { "title": "Select branch" },
+  "login": {
+    "whoIs": "Who's logging in?",
+    "enterPin": "Enter your PIN",
+    "wrongPin": "Wrong PIN. Try again.",
+    "triesLeft": "{{n}} tries left",
+    "locked": "Too many wrong tries. Ask a manager to reset your PIN.",
+    "back": "Back"
+  },
+  "roles": {
+    "owner": "Owner",
+    "manager": "Manager",
+    "cashier": "Cashier",
+    "delivery": "Delivery"
+  },
+  "status": {
+    "online": "Online",
+    "offline": "Offline",
+    "offlineMsg": "No connection. Devices that have logged in before can still open the app."
+  },
+  "sound": { "enable": "Tap to enable sound", "on": "Sound on" },
+  "install": "Install app",
+  "help": "Help & support",
+  "footer": { "poweredBy": "Powered by Shinen", "version": "Version" }
+}
