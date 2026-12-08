@@ -58,7 +58,7 @@ export default function PinPad({
   }, [press, back])
 
   return (
-    <div className="w-full max-w-xs space-y-6">
+    <div className="w-full max-w-xs space-y-5 sm:max-w-sm sm:space-y-6">
       <motion.div animate={controls} className="flex justify-center gap-4">
         {Array.from({ length }).map((_, i) => (
           <span
@@ -80,7 +80,7 @@ export default function PinPad({
             type="button"
             variant="outline"
             disabled={disabled}
-            className="h-16 text-2xl"
+            className="h-14 touch-manipulation select-none text-2xl sm:h-16 md:h-[4.5rem]"
             onClick={() => press(d)}
           >
             {d}
@@ -91,7 +91,7 @@ export default function PinPad({
           type="button"
           variant="outline"
           disabled={disabled}
-          className="h-16 text-2xl"
+          className="h-14 touch-manipulation select-none text-2xl sm:h-16 md:h-[4.5rem]"
           onClick={() => press("0")}
         >
           0
@@ -100,7 +100,7 @@ export default function PinPad({
           type="button"
           variant="ghost"
           disabled={disabled}
-          className="h-16"
+          className="h-14 touch-manipulation select-none sm:h-16 md:h-[4.5rem]"
           onClick={back}
         >
           <Delete className="size-6" />

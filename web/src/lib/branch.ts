@@ -19,3 +19,11 @@ export function saveBranch(id: string) {
     // storage unavailable, ignore
   }
 }
+
+export function clearBranch() {
+  try {
+    localStorage.removeItem(KEY)
+  } catch {
+    // storage unavailable, ignore
+  }
+}
