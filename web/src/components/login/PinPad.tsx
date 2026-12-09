@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react"
 import { motion, useAnimationControls } from "framer-motion"
 import { Delete } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { playKey } from "@/lib/sound"
 
 type Props = {
   length?: number
@@ -31,6 +32,7 @@ export default function PinPad({
   const press = useCallback(
     (d: string) => {
       if (disabled || pin.length >= length) return
+      playKey()
       const next = pin + d
       setPin(next)
       if (next.length === length) {
@@ -45,6 +47,7 @@ export default function PinPad({
 
   const back = useCallback(() => {
     if (disabled) return
+    playKey()
     setPin((p) => p.slice(0, -1))
   }, [disabled])
 

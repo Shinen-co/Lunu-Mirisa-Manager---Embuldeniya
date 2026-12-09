@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 import {
   ArrowLeft,
   Download,
@@ -17,7 +18,15 @@ import RoleGrid from "@/components/login/RoleGrid"
 import PinPad from "@/components/login/PinPad"
 import { LANGS } from "@/i18n"
 import { clearBranch, getSavedBranch, saveBranch } from "@/lib/branch"
-import { MAX_TRIES, mockStaff, type Staff } from "@/data/mockStaff"
+import { fetchStaff, login, type ApiStaff, type Session } from "@/lib/api"
+import {
+  initSound,
+  isSoundReady,
+  playChime,
+  subscribeSound,
+  unlockSound,
+} from "@/lib/sound"
+import { useClock } from "@/hooks/useClock"
 import { useOnline } from "@/hooks/useOnline"
 
 const APP_VERSION = "0.1.0"
@@ -25,18 +34,48 @@ const SUPPORT_PHONE = "+94000000000" // replace with the real support number
 
 type InstallEvent = Event & { prompt: () => Promise<void> }
 
-type Props = { onLogin: (s: Staff) => void }
+type Props = { onLogin: (s: Session) => void }
+
+const minutesLeft = (until: number, now: number) =>
+  Math.max(1, Math.ceil((until - now) / 60000))
 
 export default function LoginPage({ onLogin }: Props) {
   const { t, i18n } = useTranslation()
   const online = useOnline()
+  const now = useClock().getTime()
   const [branch, setBranch] = useState<string | null>(getSavedBranch())
-  const [selected, setSelected] = useState<Staff | null>(null)
-  const [tries, setTries] = useState<Record<string, number>>({})
+  const [selected, setSelected] = useState<ApiStaff | null>(null)
+  const [localLocks, setLocalLocks] = useState<Record<string, number>>({})
+  const [blockedUntil, setBlockedUntil] = useState(0)
+  const [triesLeft, setTriesLeft] = useState<number | null>(null)
+  const [message, setMessage] = useState<"wrong" | "server" | null>(null)
+  const [busy, setBusy] = useState(false)
   const [shakeKey, setShakeKey] = useState(0)
-  const [wrong, setWrong] = useState(false)
-  const [soundOn, setSoundOn] = useState(false)
+  const [soundOn, setSoundOn] = useState(isSoundReady)
   const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null)
+
+  const staffQuery = useQuery({
+    queryKey: ["staff", branch],
+    queryFn: () => fetchStaff(branch ?? ""),
+    enabled: !!branch,
+  })
+
+  const lockUntilOf = (s: ApiStaff) =>
+    Math.max(s.lockedUntil ?? 0, localLocks[s.id] ?? 0)
+
+  const staffList: ApiStaff[] = (staffQuery.data ?? []).map((s) => {
+    const until = lockUntilOf(s)
+    return {
+      ...s,
+      locked: until > now,
+      lockedUntil: until > now ? until : null,
+    }
+  })
+
+  useEffect(() => {
+    initSound()
+    return subscribeSound(setSoundOn)
+  }, [])
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -47,27 +86,53 @@ export default function LoginPage({ onLogin }: Props) {
     return () => window.removeEventListener("beforeinstallprompt", handler)
   }, [])
 
-  const used = selected ? (tries[selected.id] ?? 0) : 0
-  const locked = used >= MAX_TRIES
-  const left = MAX_TRIES - used
+  const selectedLockUntil = selected ? lockUntilOf(selected) : 0
+  const locked = selectedLockUntil > now
+  const blocked = blockedUntil > now
 
-  function handlePin(pin: string) {
-    if (!selected || locked) return
-    if (pin === selected.pin) {
-      setWrong(false)
-      onLogin(selected)
+  async function handlePin(pin: string) {
+    if (!selected || locked || blocked || busy) return
+    setBusy(true)
+    const result = await login(selected.id, pin)
+    setBusy(false)
+
+    if (result.ok) {
+      setMessage(null)
+      onLogin(result.session)
       return
     }
-    setTries((prev) => ({ ...prev, [selected.id]: (prev[selected.id] ?? 0) + 1 }))
-    setWrong(true)
-    setShakeKey((k) => k + 1)
+    if (result.error === "locked") {
+      const until = Date.now() + result.retryAfterSeconds * 1000
+      setLocalLocks((prev) => ({ ...prev, [selected.id]: until }))
+      setShakeKey((k) => k + 1)
+      return
+    }
+    if (result.error === "too_many") {
+      setBlockedUntil(Date.now() + result.retryAfterSeconds * 1000)
+      setShakeKey((k) => k + 1)
+      return
+    }
+    if (result.error === "invalid") {
+      setTriesLeft(result.triesLeft ?? null)
+      setMessage("wrong")
+      setShakeKey((k) => k + 1)
+      return
+    }
+    setMessage("server")
+  }
+
+  function backToRoles() {
+    setSelected(null)
+    setMessage(null)
+    setTriesLeft(null)
+    staffQuery.refetch()
   }
 
   function changeBranch() {
     clearBranch()
     setBranch(null)
     setSelected(null)
-    setWrong(false)
+    setMessage(null)
   }
 
   function changeLang(code: string) {
@@ -79,17 +144,9 @@ export default function LoginPage({ onLogin }: Props) {
     }
   }
 
-  function enableSound() {
-    const ctx = new AudioContext()
-    const osc = ctx.createOscillator()
-    const gain = ctx.createGain()
-    gain.gain.value = 0.05
-    osc.frequency.value = 880
-    osc.connect(gain)
-    gain.connect(ctx.destination)
-    osc.start()
-    osc.stop(ctx.currentTime + 0.15)
-    setSoundOn(true)
+  async function testSound() {
+    await unlockSound()
+    playChime()
   }
 
   async function install() {
@@ -102,6 +159,18 @@ export default function LoginPage({ onLogin }: Props) {
     "inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-sm font-medium transition-colors"
   const pillLight =
     "bg-white/70 text-neutral-700 ring-1 ring-black/5 backdrop-blur hover:bg-white"
+
+  const pinMessage = locked
+    ? t("login.locked", { n: minutesLeft(selectedLockUntil, now) })
+    : blocked
+      ? t("login.tooMany", { n: minutesLeft(blockedUntil, now) })
+      : message === "wrong"
+        ? `${t("login.wrongPin")}${
+            triesLeft !== null ? " " + t("login.triesLeft", { n: triesLeft }) : ""
+          }`
+        : message === "server"
+          ? t("login.serverError")
+          : ""
 
   return (
     <div className="relative min-h-dvh text-neutral-900">
@@ -129,10 +198,13 @@ export default function LoginPage({ onLogin }: Props) {
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              disabled={soundOn}
-              onClick={enableSound}
+              onClick={testSound}
               aria-label={soundOn ? t("sound.on") : t("sound.enable")}
-              className={pill + " " + pillLight}
+              className={
+                pill +
+                " " +
+                (soundOn ? "bg-green-100 text-green-700" : pillLight)
+              }
             >
               {soundOn ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
               <span className="hidden md:inline">
@@ -180,7 +252,33 @@ export default function LoginPage({ onLogin }: Props) {
                   <ArrowLeft className="size-4" />
                   {t("login.back")}
                 </Button>
-                <RoleGrid staff={mockStaff} onSelect={setSelected} />
+
+                {staffQuery.isPending ? (
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                    {[0, 1, 2, 3].map((i) => (
+                      <div
+                        key={i}
+                        className="h-36 animate-pulse rounded-2xl bg-white/60"
+                      />
+                    ))}
+                  </div>
+                ) : staffQuery.isError ? (
+                  <div className="flex flex-col items-center gap-3 py-6 text-center">
+                    <p className="text-sm text-red-600">{t("login.serverError")}</p>
+                    <Button variant="outline" onClick={() => staffQuery.refetch()}>
+                      {t("login.retry")}
+                    </Button>
+                  </div>
+                ) : (
+                  <RoleGrid
+                    staff={staffList}
+                    onSelect={(s) => {
+                      setSelected(s)
+                      setMessage(null)
+                      setTriesLeft(null)
+                    }}
+                  />
+                )}
               </div>
             ) : (
               <div className="mx-auto flex w-full max-w-sm flex-col items-center gap-4 sm:gap-6">
@@ -189,10 +287,7 @@ export default function LoginPage({ onLogin }: Props) {
                     variant="ghost"
                     size="icon"
                     aria-label={t("login.back")}
-                    onClick={() => {
-                      setSelected(null)
-                      setWrong(false)
-                    }}
+                    onClick={backToRoles}
                   >
                     <ArrowLeft className="size-5" />
                   </Button>
@@ -206,15 +301,14 @@ export default function LoginPage({ onLogin }: Props) {
 
                 <h2 className="text-lg">{t("login.enterPin")}</h2>
 
-                <PinPad shakeKey={shakeKey} disabled={locked} onComplete={handlePin} />
+                <PinPad
+                  length={selected.pinLength}
+                  shakeKey={shakeKey}
+                  disabled={locked || blocked || busy}
+                  onComplete={handlePin}
+                />
 
-                <p className="min-h-5 text-center text-sm text-red-600">
-                  {locked
-                    ? t("login.locked")
-                    : wrong
-                      ? `${t("login.wrongPin")} ${t("login.triesLeft", { n: left })}`
-                      : ""}
-                </p>
+                <p className="min-h-5 text-center text-sm text-red-600">{pinMessage}</p>
               </div>
             )}
           </div>

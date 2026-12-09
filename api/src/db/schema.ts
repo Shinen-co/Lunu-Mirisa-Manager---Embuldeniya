@@ -1,0 +1,45 @@
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+
+export const roles = ["owner", "manager", "cashier", "delivery"] as const
+export type Role = (typeof roles)[number]
+
+export const branches = sqliteTable("branches", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+})
+
+export const staff = sqliteTable("staff", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  // null = works across all branches (for example the owner)
+  branchId: text("branch_id").references(() => branches.id),
+  name: text("name").notNull(),
+  role: text("role", { enum: roles }).notNull(),
+  pinHash: text("pin_hash").notNull(),
+  pinSalt: text("pin_salt").notNull(),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  failedAttempts: integer("failed_attempts").notNull().default(0),
+  lockedUntil: integer("locked_until", { mode: "timestamp_ms" }),
+  createdAt: integer("created_at", { mode: "timestamp_ms" })
+    .notNull()
+    .$defaultFn(() => new Date()),
+})
+
+// One row per wrong PIN, used to rate-limit a device and a network
+export const loginAttempts = sqliteTable(
+  "login_attempts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    ip: text("ip").notNull(),
+    deviceId: text("device_id"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [
+    index("login_attempts_ip_idx").on(t.ip, t.createdAt),
+    index("login_attempts_device_idx").on(t.deviceId, t.createdAt),
+  ]
+)
