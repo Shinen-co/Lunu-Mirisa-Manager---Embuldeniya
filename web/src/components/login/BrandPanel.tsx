@@ -1,6 +1,10 @@
 import { motion } from "framer-motion"
+import { MapPin } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { useClock } from "@/hooks/useClock"
+
+// The restaurant name stays the same in every language
+const BRAND_NAME = "Lunu Mirisa™"
 
 const LOCALES: Record<string, string> = {
   en: "en-GB",
@@ -33,11 +37,15 @@ export default function BrandPanel({ compact = false }: Props) {
       <h1
         className={
           "font-semibold tracking-wide text-neutral-900 " +
-          (compact ? "mt-2 text-lg" : "mt-3 text-2xl md:text-3xl")
+          (compact ? "mt-2 text-xl" : "mt-3 text-3xl md:text-4xl")
         }
       >
-        {t("brand.branch")}
+        {BRAND_NAME}
       </h1>
+      <p className="mt-1 inline-flex items-center gap-1 text-sm font-medium text-neutral-600">
+        <MapPin className="size-4" />
+        {t("brand.branch")}
+      </p>
       <p
         className={
           "text-neutral-700 " +
