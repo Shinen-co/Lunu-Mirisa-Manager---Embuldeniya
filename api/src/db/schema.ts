@@ -1,6 +1,6 @@
 import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
 
-export const roles = ["owner", "manager", "cashier", "delivery"] as const
+export const roles = ["owner", "manager", "cashier", "waiter", "kitchen", "delivery"] as const
 export type Role = (typeof roles)[number]
 
 export const branches = sqliteTable("branches", {

@@ -37,8 +37,11 @@ async function hashPin(pin, saltHex) {
 const people = [
     { name: "Owner", role: "owner", pin: "111111", branch: null },
   { name: "Manager", role: "manager", pin: "222222", branch: "embuldeniya" },
-  { name: "Cashier", role: "cashier", pin: "3333", branch: "embuldeniya" },
+    { name: "Cashier", role: "cashier", pin: "3333", branch: "embuldeniya" },
+  { name: "Waiter", role: "waiter", pin: "5555", branch: "embuldeniya" },
+  { name: "Kitchen", role: "kitchen", pin: "6666", branch: "embuldeniya" },
   { name: "Delivery Desk", role: "delivery", pin: "4444", branch: "embuldeniya" },
+
 ]
 
 const now = Date.now()

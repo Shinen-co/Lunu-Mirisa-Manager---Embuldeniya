@@ -1,27 +1,36 @@
 import { useState } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { RouterProvider } from "@tanstack/react-router"
 import LoginPage from "@/pages/LoginPage"
-import { Button } from "@/components/ui/button"
-import { roleHome } from "@/lib/roles"
+import { AuthProvider } from "@/lib/auth-context"
+import { clearSession, loadSession, saveSession } from "@/lib/session"
+import { router } from "@/router"
 import type { Session } from "@/lib/api"
 
 const queryClient = new QueryClient()
 
 export default function App() {
-  const [session, setSession] = useState<Session | null>(null)
+  const [session, setSession] = useState<Session | null>(() => loadSession())
+
+  function handleLogin(s: Session) {
+    saveSession(s)
+    setSession(s)
+  }
+
+  function handleLogout() {
+    clearSession()
+    window.location.hash = ""
+    setSession(null)
+  }
 
   return (
     <QueryClientProvider client={queryClient}>
       {!session ? (
-        <LoginPage onLogin={setSession} />
+        <LoginPage onLogin={handleLogin} />
       ) : (
-        <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-6">
-          <h1 className="text-2xl font-semibold">Welcome, {session.user.name}</h1>
-          <p className="text-muted-foreground">
-            Next stop: {roleHome[session.user.role]}
-          </p>
-          <Button onClick={() => setSession(null)}>Log out</Button>
-        </div>
+        <AuthProvider value={{ session, logout: handleLogout }}>
+          <RouterProvider router={router} context={{ role: session.user.role }} />
+        </AuthProvider>
       )}
     </QueryClientProvider>
   )

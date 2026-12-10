@@ -2,6 +2,8 @@ import { motion } from "framer-motion"
 import {
   Bike,
   Briefcase,
+  ConciergeBell,
+  CookingPot,
   Crown,
   Lock,
   Receipt,
@@ -14,7 +16,9 @@ import type { Role } from "@/lib/roles"
 const icons: Record<Role, LucideIcon> = {
   owner: Crown,
   manager: Briefcase,
-  cashier: Receipt,
+    cashier: Receipt,
+  waiter: ConciergeBell,
+  kitchen: CookingPot,
   delivery: Bike,
 }
 
@@ -31,7 +35,7 @@ export default function RoleGrid({ staff, onSelect }: Props) {
       <h2 className="text-center text-xl font-semibold sm:text-2xl">
         {t("login.whoIs")}
       </h2>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         {staff.map((s, i) => {
           const Icon = icons[s.role]
           return (

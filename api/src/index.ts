@@ -23,7 +23,9 @@ const SESSION_HOURS = 12
 const PIN_LENGTH: Record<Role, number> = {
   owner: 6,
   manager: 6,
-  cashier: 4,
+    cashier: 4,
+  waiter: 4,
+  kitchen: 4,
   delivery: 4,
 }
 
