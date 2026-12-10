@@ -55,7 +55,16 @@
     "permissions": "அனுமதிகள் மற்றும் காப்புப்பிரதிகள்"
   },
   "app": { "logout": "வெளியேறு", "more": "மேலும்", "soon": "விரைவில்" },
-      "settings": {
+        "audit": {
+    "empty": "இன்னும் எதுவும் பதிவாகவில்லை.",
+    "staff_create": "{{actor}} கணக்கை உருவாக்கினார்: {{target}}",
+    "staff_update": "{{actor}} திருத்தினார்: {{target}}",
+    "staff_deactivate": "{{actor}} செயலிழக்கச் செய்தார்: {{target}}",
+    "staff_reactivate": "{{actor}} மீண்டும் செயல்படுத்தினார்: {{target}}",
+    "staff_reset_pin": "{{actor}} PIN ஐ மீட்டமைத்தார்: {{target}}",
+    "staff_unlock": "{{actor}} திறந்தார்: {{target}}"
+  },
+  "settings": {
     "accountsHint": "பணியாளர்களைச் சேர், PIN அமை, கணக்குகளைத் திற அல்லது செயலிழக்கச் செய்"
   },
   "staff": {

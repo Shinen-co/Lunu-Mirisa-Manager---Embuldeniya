@@ -56,7 +56,16 @@
     "permissions": "Permissions and backups"
   },
   "app": { "logout": "Log out", "more": "More", "soon": "Coming soon" },
-     "settings": {
+       "audit": {
+    "empty": "Nothing recorded yet.",
+    "staff_create": "{{actor}} created the account {{target}}",
+    "staff_update": "{{actor}} edited {{target}}",
+    "staff_deactivate": "{{actor}} deactivated {{target}}",
+    "staff_reactivate": "{{actor}} reactivated {{target}}",
+    "staff_reset_pin": "{{actor}} reset the PIN of {{target}}",
+    "staff_unlock": "{{actor}} unlocked {{target}}"
+  },
+  "settings": {
     "accountsHint": "Add staff, set PINs, unlock and deactivate accounts"
   },
   "staff": {

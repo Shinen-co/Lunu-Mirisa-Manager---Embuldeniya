@@ -56,7 +56,16 @@
     "permissions": "අවසර සහ උපස්ථ"
   },
   "app": { "logout": "ඉවත් වන්න", "more": "තවත්", "soon": "ඉක්මනින් එයි" },
-      "settings": {
+        "audit": {
+    "empty": "තවම කිසිවක් සටහන් වී නැත.",
+    "staff_create": "{{actor}} විසින් {{target}} ගිණුම සාදන ලදී",
+    "staff_update": "{{actor}} විසින් {{target}} සංස්කරණය කරන ලදී",
+    "staff_deactivate": "{{actor}} විසින් {{target}} අක්‍රිය කරන ලදී",
+    "staff_reactivate": "{{actor}} විසින් {{target}} නැවත සක්‍රිය කරන ලදී",
+    "staff_reset_pin": "{{actor}} විසින් {{target}} ගේ PIN යළි සකසන ලදී",
+    "staff_unlock": "{{actor}} විසින් {{target}} අගුළු අරින ලදී"
+  },
+  "settings": {
     "accountsHint": "කාර්ය මණ්ඩලය එක් කරන්න, PIN සකසන්න, අගුළු අරින්න, අක්‍රිය කරන්න"
   },
   "staff": {

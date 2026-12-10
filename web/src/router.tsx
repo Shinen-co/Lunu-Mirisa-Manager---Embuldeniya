@@ -11,11 +11,15 @@ import { NAV_ITEMS, SETTINGS_PAGES, canOpen } from "@/lib/nav"
 import { roleHome, type Role } from "@/lib/roles"
 import type { ReactElement } from "react"
 import ComingSoon from "@/pages/ComingSoon"
+import AuditPage from "@/pages/AuditPage"
 import SettingsHubPage from "@/pages/SettingsHubPage"
 import StaffPage from "@/pages/StaffPage"
 
 // Pages that are built; every other menu item still shows "Coming soon"
-const PAGES: Record<string, () => ReactElement> = { settings: SettingsHubPage }
+const PAGES: Record<string, () => ReactElement> = {
+  settings: SettingsHubPage,
+  audit: AuditPage,
+}
 
 // Built pages that live inside Settings
 const SETTINGS_COMPONENTS: Record<string, () => ReactElement> = {

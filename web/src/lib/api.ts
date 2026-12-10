@@ -150,3 +150,16 @@ export const resetStaffPin = (token: string, id: string, pin: string) =>
 
 export const unlockStaff = (token: string, id: string) =>
   authed<{ ok: true }>(token, `/api/staff/${id}/unlock`, {})
+
+
+export type AuditEntry = {
+  id: number
+  createdAt: number
+  actorName: string
+  actorRole: string
+  action: string
+  targetName: string | null
+}
+
+export const listAudit = (token: string) =>
+  authed<AuditEntry[]>(token, "/api/audit")

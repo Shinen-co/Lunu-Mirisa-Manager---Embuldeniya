@@ -6,6 +6,7 @@ import { and, count, eq, gt, isNull, lt, or } from "drizzle-orm"
 import { loginAttempts, staff } from "./db/schema"
 import { verifyPin } from "./lib/pin"
 import { PIN_LENGTH } from "./lib/roles"
+import { auditRoutes } from "./routes/audit"
 import { staffRoutes } from "./routes/staff"
 
 type Bindings = {
@@ -37,6 +38,9 @@ app.get("/api/health", (c) => c.json({ ok: true }))
 
 // Staff management (owner and manager only)
 app.route("/api/staff", staffRoutes)
+
+// Audit log (owner only)
+app.route("/api/audit", auditRoutes)
 
 // Staff shown on the role screen (names and roles only, never PIN data)
 app.get("/api/branches/:branchId/staff", async (c) => {
