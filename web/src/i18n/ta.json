@@ -20,6 +20,10 @@
     "delivery": "டெலிவரி"
   },
       "nav": {
+        "short": {
+      "reservations": "முன்பதிவு",
+      "deliveryDesk": "டெலிவரி"
+    },
     "groups": {
       "overview": "மேலோட்டம்",
       "floor": "அரங்கம்",

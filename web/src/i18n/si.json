@@ -21,6 +21,10 @@
     "delivery": "බෙදාහැරීම"
   },
      "nav": {
+        "short": {
+      "reservations": "වෙන්කිරීම්",
+      "deliveryDesk": "බෙදාහැරීම"
+    },
     "groups": {
       "overview": "දළ සමාලෝචනය",
       "floor": "ශාලාව",

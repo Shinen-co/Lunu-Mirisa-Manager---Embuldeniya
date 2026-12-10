@@ -21,6 +21,10 @@
     "delivery": "Delivery"
   },
       "nav": {
+        "short": {
+      "reservations": "Bookings",
+      "deliveryDesk": "Delivery"
+    },
     "groups": {
       "overview": "Overview",
       "floor": "Floor",
