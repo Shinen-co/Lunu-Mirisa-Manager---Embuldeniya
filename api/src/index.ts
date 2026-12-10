@@ -32,7 +32,7 @@ const app = new Hono<{ Bindings: Bindings }>()
 app.use(
   "/api/*",
   cors({
-    origin: ["http://localhost:5173"],
+        origin: ["http://localhost:5173", "https://shinen-co.github.io"],
     allowMethods: ["GET", "POST", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization", "X-Device-Id"],
   })

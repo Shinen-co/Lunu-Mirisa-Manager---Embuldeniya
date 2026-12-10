@@ -1,7 +1,9 @@
 import { readFileSync, writeFileSync } from "node:fs"
+const varsFile = process.argv[2] ?? ".dev.vars"
+const outFile = process.argv[3] ?? "seed.local.sql"
 
 const vars = Object.fromEntries(
-  readFileSync(".dev.vars", "utf8")
+  readFileSync(varsFile, "utf8")
     .split(/\r?\n/)
     .filter(Boolean)
     .map((line) => {
@@ -50,5 +52,5 @@ for (const p of people) {
   sql += `INSERT INTO staff (id, branch_id, name, role, pin_hash, pin_salt, active, failed_attempts, created_at) VALUES ('${crypto.randomUUID()}', ${branch}, '${p.name}', '${p.role}', '${hash}', '${salt}', 1, 0, ${now});\n`
 }
 
-writeFileSync("seed.local.sql", sql)
+writeFileSync(outFile, sql)
 console.log("Wrote seed.local.sql with", people.length, "staff")

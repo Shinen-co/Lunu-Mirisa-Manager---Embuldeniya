@@ -167,3 +167,5 @@ dist
 .wrangler/
 
 seed.local.sql
+
+seed.remote.sql
