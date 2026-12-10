@@ -11,7 +11,14 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { useAuth } from "@/lib/auth-context"
-import { BOTTOM_BAR, groupsFor, isDim, navFor, type NavItem } from "@/lib/nav"
+import {
+  BOTTOM_BAR,
+  groupsFor,
+  isActivePath,
+  isDim,
+  navFor,
+  type NavItem,
+} from "@/lib/nav"
 import { cn } from "@/lib/utils"
 
 // Small red numbers on menu items (e.g. waiting reservations). Filled in later.
@@ -83,7 +90,7 @@ export default function BottomBar() {
     .filter((i): i is NavItem => Boolean(i))
 
   // "More" lights up when the current page is not one of the shortcuts
-  const onShortcut = shortcuts.some((i) => i.path === pathname)
+  const onShortcut = shortcuts.some((i) => isActivePath(pathname, i.path))
   const groups = groupsFor(role)
 
   // Short names on the bar, full names everywhere else
@@ -105,7 +112,7 @@ export default function BottomBar() {
                 className={pillItemClass}
               >
                 <PillContent
-                  active={pathname === item.path}
+                  active={isActivePath(pathname, item.path)}
                   Icon={item.icon}
                   label={barLabel(item.key)}
                   itemKey={item.key}
@@ -157,7 +164,7 @@ export default function BottomBar() {
                 <div className="grid grid-cols-4 items-start gap-x-2 gap-y-4">
                   {items.map((item) => {
                     const Icon = item.icon
-                    const active = pathname === item.path
+                    const active = isActivePath(pathname, item.path)
                     const dim = isDim(item, role)
                     return (
                       <Link

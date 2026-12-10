@@ -56,6 +56,42 @@
     "permissions": "Permissions and backups"
   },
   "app": { "logout": "Log out", "more": "More", "soon": "Coming soon" },
+     "settings": {
+    "accountsHint": "Add staff, set PINs, unlock and deactivate accounts"
+  },
+  "staff": {
+    "add": "Add staff",
+    "you": "You",
+    "locked": "Locked",
+    "inactive": "Inactive",
+    "ownerOnly": "Owner only",
+    "edit": "Edit",
+    "resetPin": "Reset PIN",
+    "unlock": "Unlock",
+    "deactivate": "Deactivate",
+    "reactivate": "Reactivate",
+    "name": "Name",
+    "role": "Role",
+    "pin": "PIN ({{n}} digits)",
+    "newPin": "New PIN ({{n}} digits)",
+    "save": "Save",
+    "cancel": "Cancel",
+    "create": "Create account",
+    "deactivateTitle": "Deactivate {{name}}?",
+    "deactivateText": "They won't be able to log in. Their old orders and sales stay as they are.",
+    "errors": {
+      "bad_name": "Enter a name (up to 40 characters).",
+      "bad_pin": "Enter a {{n}}-digit PIN.",
+      "weak_pin": "That PIN is too easy to guess. Avoid 1234 or repeated digits.",
+      "name_taken": "Another active person already has this name.",
+      "forbidden": "Only the owner can change this account.",
+      "pin_length_differs": "That role needs a different PIN length. Create a new account instead.",
+      "cannot_deactivate_self": "You can't do that to your own account.",
+      "cannot_change_own_role": "You can't change your own role.",
+      "unauthorized": "Your session ended. Please log in again.",
+      "generic": "Something went wrong. Please try again."
+    }
+  },
   "status": {
     "online": "Online",
     "offline": "Offline",

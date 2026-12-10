@@ -43,3 +43,25 @@ export const loginAttempts = sqliteTable(
     index("login_attempts_device_idx").on(t.deviceId, t.createdAt),
   ]
 )
+
+
+
+
+// Who did what, written by the server. Rows are never edited or deleted.
+export const auditLog = sqliteTable(
+  "audit_log",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    createdAt: integer("created_at").notNull(),
+    branchId: text("branch_id"),
+    actorId: text("actor_id").notNull(),
+    actorName: text("actor_name").notNull(), // copied, so old rows stay readable
+    actorRole: text("actor_role").notNull(),
+    action: text("action").notNull(), // e.g. staff.create, staff.reset_pin
+    targetType: text("target_type"),
+    targetId: text("target_id"),
+    targetName: text("target_name"),
+    details: text("details"), // small JSON note, never secrets
+  },
+  (t) => [index("audit_log_created_idx").on(t.createdAt)]
+)

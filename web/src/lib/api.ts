@@ -75,3 +75,78 @@ export async function login(staffId: string, pin: string): Promise<LoginResult> 
     return { ok: false, error: "network" }
   }
 }
+
+
+// ---------- Staff management (owner and manager only) ----------
+
+export type StaffMember = {
+  id: string
+  name: string
+  role: Role
+  active: boolean
+  locked: boolean
+  lockedUntil: number | null
+  canManage: boolean
+  isSelf: boolean
+}
+
+export class ApiError extends Error {
+  code: string
+  status: number
+  constructor(code: string, status: number) {
+    super(code)
+    this.code = code
+    this.status = status
+  }
+}
+
+async function authed<T>(
+  token: string,
+  path: string,
+  body?: unknown
+): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError("network", 0)
+  }
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw new ApiError(
+      typeof data.error === "string" ? data.error : "generic",
+      res.status
+    )
+  }
+  return data as T
+}
+
+export const listStaff = (token: string) =>
+  authed<StaffMember[]>(token, "/api/staff")
+
+export const createStaff = (
+  token: string,
+  input: { name: string; role: Role; pin: string }
+) => authed<{ id: string }>(token, "/api/staff", input)
+
+export const updateStaff = (
+  token: string,
+  id: string,
+  input: { name?: string; role?: Role }
+) => authed<{ ok: true }>(token, `/api/staff/${id}/update`, input)
+
+export const setStaffActive = (token: string, id: string, active: boolean) =>
+  authed<{ ok: true }>(token, `/api/staff/${id}/active`, { active })
+
+export const resetStaffPin = (token: string, id: string, pin: string) =>
+  authed<{ ok: true }>(token, `/api/staff/${id}/reset-pin`, { pin })
+
+export const unlockStaff = (token: string, id: string) =>
+  authed<{ ok: true }>(token, `/api/staff/${id}/unlock`, {})

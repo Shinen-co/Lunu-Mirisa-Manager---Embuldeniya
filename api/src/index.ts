@@ -3,8 +3,10 @@ import { cors } from "hono/cors"
 import { sign, verify } from "hono/jwt"
 import { drizzle } from "drizzle-orm/d1"
 import { and, count, eq, gt, isNull, lt, or } from "drizzle-orm"
-import { loginAttempts, staff, type Role } from "./db/schema"
+import { loginAttempts, staff } from "./db/schema"
 import { verifyPin } from "./lib/pin"
+import { PIN_LENGTH } from "./lib/roles"
+import { staffRoutes } from "./routes/staff"
 
 type Bindings = {
   DB: D1Database
@@ -19,15 +21,6 @@ const DEVICE_MAX_FAILS = 15 // wrong PINs per device in the window
 const NETWORK_MAX_FAILS = 60 // loose safety net for a whole Wi-Fi network
 const SESSION_HOURS = 12
 
-// Owner and Manager can see money and payroll, so they use longer PINs
-const PIN_LENGTH: Record<Role, number> = {
-  owner: 6,
-  manager: 6,
-    cashier: 4,
-  waiter: 4,
-  kitchen: 4,
-  delivery: 4,
-}
 
 const app = new Hono<{ Bindings: Bindings }>()
 
@@ -41,6 +34,9 @@ app.use(
 )
 
 app.get("/api/health", (c) => c.json({ ok: true }))
+
+// Staff management (owner and manager only)
+app.route("/api/staff", staffRoutes)
 
 // Staff shown on the role screen (names and roles only, never PIN data)
 app.get("/api/branches/:branchId/staff", async (c) => {

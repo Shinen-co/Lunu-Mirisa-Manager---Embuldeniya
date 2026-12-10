@@ -4,7 +4,7 @@ import { ChevronDown, LogOut } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/lib/auth-context"
-import { groupsFor, isDim } from "@/lib/nav"
+import { groupsFor, isActivePath, isDim } from "@/lib/nav"
 import { cn } from "@/lib/utils"
 
 export default function Sidebar() {
@@ -61,7 +61,7 @@ export default function Sidebar() {
                 <ul className="space-y-0.5">
                   {items.map((item) => {
                     const Icon = item.icon
-                    const active = pathname === item.path
+                    const active = isActivePath(pathname, item.path)
                     const dim = isDim(item, role)
                     return (
                       <li key={item.key}>

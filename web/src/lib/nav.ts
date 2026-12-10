@@ -65,7 +65,6 @@ export const NAV_ITEMS: NavItem[] = [
   // Control
   { key: "voids", path: "/voids", icon: Undo2, group: "control", show: ["owner", "manager", "cashier"] },
   { key: "audit", path: "/audit", icon: ScrollText, group: "control", show: ["owner"] },
-  { key: "accounts", path: "/accounts", icon: KeyRound, group: "control", show: ["owner", "manager"] },
   { key: "settings", path: "/settings", icon: Settings, group: "control", show: ["owner"], dim: ["manager"] },
   { key: "permissions", path: "/permissions", icon: ShieldCheck, group: "control", show: ["owner"] },
 ]
@@ -95,9 +94,28 @@ export function isDim(item: NavItem, role: Role): boolean {
 export function navFor(role: Role): NavItem[] {
   return NAV_ITEMS.filter((item) => canSee(item, role))
 }
+// Pages that live inside Settings (they have no menu item of their own)
+export type SettingsPage = {
+  key: string // translation keys: nav.<key> and settings.<key>Hint
+  path: string
+  icon: LucideIcon
+  roles: Role[]
+}
+
+export const SETTINGS_PAGES: SettingsPage[] = [
+  { key: "accounts", path: "/settings/accounts", icon: KeyRound, roles: ["owner", "manager"] },
+]
 
 export function canOpen(role: Role, path: string): boolean {
-  return NAV_ITEMS.some((item) => item.path === path && canSee(item, role))
+  return (
+    NAV_ITEMS.some((item) => item.path === path && canSee(item, role)) ||
+    SETTINGS_PAGES.some((page) => page.path === path && page.roles.includes(role))
+  )
+}
+
+// A menu item stays lit on its own sub-pages too (Settings on /settings/accounts)
+export function isActivePath(pathname: string, path: string): boolean {
+  return pathname === path || pathname.startsWith(path + "/")
 }
 
 export function groupsFor(role: Role): { group: NavGroup; items: NavItem[] }[] {
