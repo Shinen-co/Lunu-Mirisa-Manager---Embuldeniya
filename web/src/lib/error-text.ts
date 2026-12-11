@@ -10,3 +10,10 @@ export function staffErrorText(t: TFunction, err: unknown, role?: Role): string 
     defaultValue: t("staff.errors.generic"),
   })
 }
+
+
+
+export function menuErrorText(t: TFunction, err: unknown): string {
+  const code = err instanceof ApiError ? err.code : "generic"
+  return t(`menu.errors.${code}`, { defaultValue: t("menu.errors.generic") })
+}

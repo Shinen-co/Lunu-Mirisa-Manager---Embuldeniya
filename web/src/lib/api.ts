@@ -163,3 +163,56 @@ export type AuditEntry = {
 
 export const listAudit = (token: string) =>
   authed<AuditEntry[]>(token, "/api/audit")
+
+
+
+
+// ---------- Menu ----------
+
+export type MenuCategory = {
+  id: string
+  name: string
+  sortOrder: number
+  active: boolean
+}
+
+export type MenuItem = {
+  id: string
+  categoryId: string
+  name: string
+  priceCents: number
+  soldOut: boolean
+  active: boolean
+  sortOrder: number
+}
+
+export const getMenu = (token: string) =>
+  authed<{ categories: MenuCategory[]; items: MenuItem[] }>(token, "/api/menu")
+
+export const createCategory = (token: string, name: string) =>
+  authed<{ id: string }>(token, "/api/menu/categories", { name })
+
+export const updateCategory = (
+  token: string,
+  id: string,
+  input: { name?: string; active?: boolean }
+) => authed<{ ok: true }>(token, `/api/menu/categories/${id}/update`, input)
+
+export const createItem = (
+  token: string,
+  input: { categoryId: string; name: string; priceCents: number }
+) => authed<{ id: string }>(token, "/api/menu/items", input)
+
+export const updateItem = (
+  token: string,
+  id: string,
+  input: {
+    name?: string
+    priceCents?: number
+    categoryId?: string
+    active?: boolean
+  }
+) => authed<{ ok: true }>(token, `/api/menu/items/${id}/update`, input)
+
+export const setSoldOut = (token: string, id: string, soldOut: boolean) =>
+  authed<{ ok: true }>(token, `/api/menu/items/${id}/sold-out`, { soldOut })

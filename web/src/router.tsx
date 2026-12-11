@@ -12,6 +12,7 @@ import { roleHome, type Role } from "@/lib/roles"
 import type { ReactElement } from "react"
 import ComingSoon from "@/pages/ComingSoon"
 import AuditPage from "@/pages/AuditPage"
+import MenuPage from "@/pages/MenuPage"
 import SettingsHubPage from "@/pages/SettingsHubPage"
 import StaffPage from "@/pages/StaffPage"
 
@@ -19,6 +20,7 @@ import StaffPage from "@/pages/StaffPage"
 const PAGES: Record<string, () => ReactElement> = {
   settings: SettingsHubPage,
   audit: AuditPage,
+  menu: MenuPage,
 }
 
 // Built pages that live inside Settings
