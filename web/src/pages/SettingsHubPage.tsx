@@ -10,9 +10,9 @@ export default function SettingsHubPage() {
   const pages = SETTINGS_PAGES.filter((p) => p.roles.includes(role))
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="w-full space-y-4">
       <h1 className="text-2xl font-semibold">{t("nav.settings")}</h1>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {pages.map((page) => {
           const Icon = page.icon
           return (

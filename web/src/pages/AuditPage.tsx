@@ -27,7 +27,7 @@ export default function AuditPage() {
     })
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="w-full space-y-5">
       <h1 className="text-3xl font-semibold tracking-tight">{t("nav.audit")}</h1>
 
       {query.isPending && <p className="text-neutral-500">…</p>}
@@ -38,7 +38,7 @@ export default function AuditPage() {
         <p className="text-neutral-500">{t("audit.empty")}</p>
       )}
 
-      <ul className="space-y-2">
+      <ul className="grid gap-2 xl:grid-cols-2">
         {query.data?.map((e) => (
           <li
             key={e.id}

@@ -36,6 +36,13 @@
       "when": 1796936234322,
       "tag": "0004_lumpy_bastion",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796959468942,
+      "tag": "0005_spotty_northstar",
+      "breakpoints": true
     }
   ]
 }

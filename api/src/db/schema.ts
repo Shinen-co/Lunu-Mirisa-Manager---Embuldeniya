@@ -91,3 +91,19 @@ export const menuItems = sqliteTable("menu_items", {
   active: integer("active", { mode: "boolean" }).notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(0),
 })
+
+// Sizes of a dish (Small, Medium, Large, Half, Full...), each with its own price.
+// A dish with no active sizes uses its own price. Sizes are hidden, never deleted,
+// so old orders and recipes keep pointing at a real row.
+export const menuPortions = sqliteTable("menu_portions", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  itemId: text("item_id")
+    .notNull()
+    .references(() => menuItems.id),
+  name: text("name").notNull(),
+  priceCents: integer("price_cents").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+})

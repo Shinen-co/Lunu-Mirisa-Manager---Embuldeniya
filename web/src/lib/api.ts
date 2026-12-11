@@ -166,7 +166,6 @@ export const listAudit = (token: string) =>
 
 
 
-
 // ---------- Menu ----------
 
 export type MenuCategory = {
@@ -186,8 +185,23 @@ export type MenuItem = {
   sortOrder: number
 }
 
+export type MenuPortion = {
+  id: string
+  itemId: string
+  name: string
+  priceCents: number
+  sortOrder: number
+  active: boolean
+}
+
+export type PortionInput = { id?: string; name: string; priceCents: number }
+
 export const getMenu = (token: string) =>
-  authed<{ categories: MenuCategory[]; items: MenuItem[] }>(token, "/api/menu")
+  authed<{
+    categories: MenuCategory[]
+    items: MenuItem[]
+    portions: MenuPortion[]
+  }>(token, "/api/menu")
 
 export const createCategory = (token: string, name: string) =>
   authed<{ id: string }>(token, "/api/menu/categories", { name })
@@ -200,7 +214,12 @@ export const updateCategory = (
 
 export const createItem = (
   token: string,
-  input: { categoryId: string; name: string; priceCents: number }
+  input: {
+    categoryId: string
+    name: string
+    priceCents?: number
+    portions?: PortionInput[]
+  }
 ) => authed<{ id: string }>(token, "/api/menu/items", input)
 
 export const updateItem = (
@@ -211,6 +230,7 @@ export const updateItem = (
     priceCents?: number
     categoryId?: string
     active?: boolean
+    portions?: PortionInput[]
   }
 ) => authed<{ ok: true }>(token, `/api/menu/items/${id}/update`, input)
 

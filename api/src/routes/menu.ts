@@ -1,7 +1,12 @@
 import { Hono } from "hono"
 import { drizzle } from "drizzle-orm/d1"
 import { and, asc, eq, max } from "drizzle-orm"
-import { menuCategories, menuItems, type Role } from "../db/schema"
+import {
+  menuCategories,
+  menuItems,
+  menuPortions,
+  type Role,
+} from "../db/schema"
 import { logAudit } from "../lib/audit"
 import { requireRole, type AuthEnv } from "../lib/auth"
 
@@ -12,6 +17,7 @@ const BOSS: Role[] = ["owner", "manager"]
 const CAN_TOGGLE: Role[] = ["owner", "manager", "cashier"]
 
 type Db = ReturnType<typeof drizzle>
+type PortionInput = { id?: string; name: string; priceCents: number }
 
 function cleanName(value: unknown): string | null {
   if (typeof value !== "string") return null
@@ -27,6 +33,57 @@ function cleanPrice(value: unknown): number | null {
     value <= 100_000_000
     ? value
     : null
+}
+
+// Up to 8 sizes, each with a different name and a valid price
+function parsePortions(value: unknown): PortionInput[] | null {
+  if (!Array.isArray(value) || value.length > 8) return null
+  const out: PortionInput[] = []
+  const seen = new Set<string>()
+  for (const raw of value) {
+    const p = raw as { id?: unknown; name?: unknown; priceCents?: unknown } | null
+    const name = typeof p?.name === "string" ? p.name.trim() : ""
+    const priceCents = cleanPrice(p?.priceCents)
+    if (name.length < 1 || name.length > 30 || priceCents === null) return null
+    if (seen.has(name.toLowerCase())) return null
+    seen.add(name.toLowerCase())
+    out.push({
+      id: typeof p?.id === "string" ? p.id : undefined,
+      name,
+      priceCents,
+    })
+  }
+  return out
+}
+
+// Keeps existing sizes (same id), adds new ones, hides the ones that were removed
+async function savePortions(db: Db, itemId: string, list: PortionInput[]) {
+  const existing = await db
+    .select()
+    .from(menuPortions)
+    .where(eq(menuPortions.itemId, itemId))
+  const mine = new Map(existing.map((p) => [p.id, p]))
+  const keep = new Set<string>()
+
+  for (const [index, p] of list.entries()) {
+    const current = p.id ? mine.get(p.id) : undefined
+    if (current) {
+      keep.add(current.id)
+      await db
+        .update(menuPortions)
+        .set({ name: p.name, priceCents: p.priceCents, sortOrder: index, active: true })
+        .where(eq(menuPortions.id, current.id))
+    } else {
+      await db
+        .insert(menuPortions)
+        .values({ itemId, name: p.name, priceCents: p.priceCents, sortOrder: index })
+    }
+  }
+  for (const p of existing) {
+    if (!keep.has(p.id) && p.active) {
+      await db.update(menuPortions).set({ active: false }).where(eq(menuPortions.id, p.id))
+    }
+  }
 }
 
 async function categoryNameTaken(db: Db, name: string, exceptId?: string) {
@@ -55,14 +112,15 @@ async function itemNameTaken(
 // Everyone on staff can read the menu (the order screen needs it)
 menuRoutes.get("/", requireRole(), async (c) => {
   const db = drizzle(c.env.DB)
-  const [categories, items] = await Promise.all([
+  const [categories, items, portions] = await Promise.all([
     db
       .select()
       .from(menuCategories)
       .orderBy(asc(menuCategories.sortOrder), asc(menuCategories.name)),
     db.select().from(menuItems).orderBy(asc(menuItems.sortOrder), asc(menuItems.name)),
+    db.select().from(menuPortions).orderBy(asc(menuPortions.sortOrder)),
   ])
-  return c.json({ categories, items })
+  return c.json({ categories, items, portions })
 })
 
 // ---------- Categories ----------
@@ -146,14 +204,26 @@ menuRoutes.post("/items", requireRole(BOSS), async (c) => {
     categoryId?: unknown
     name?: unknown
     priceCents?: unknown
+    portions?: unknown
   } | null
   const name = cleanName(body?.name)
-  const priceCents = cleanPrice(body?.priceCents)
   if (!name) return c.json({ error: "bad_name" }, 400)
-  if (priceCents === null) return c.json({ error: "bad_price" }, 400)
   if (typeof body?.categoryId !== "string") {
     return c.json({ error: "bad_category" }, 400)
   }
+
+  let portions: PortionInput[] = []
+  if (body.portions !== undefined) {
+    const parsed = parsePortions(body.portions)
+    if (!parsed) return c.json({ error: "bad_portions" }, 400)
+    portions = parsed
+  }
+  // With sizes, the dish's own price is the lowest size ("from" price)
+  const priceCents =
+    portions.length > 0
+      ? Math.min(...portions.map((p) => p.priceCents))
+      : cleanPrice(body.priceCents)
+  if (priceCents === null) return c.json({ error: "bad_price" }, 400)
 
   const db = drizzle(c.env.DB)
   const [cat] = await db
@@ -179,12 +249,19 @@ menuRoutes.post("/items", requireRole(BOSS), async (c) => {
       sortOrder: (top?.n ?? -1) + 1,
     })
     .returning({ id: menuItems.id })
+  if (portions.length > 0) await savePortions(db, row.id, portions)
+
   await logAudit(db, actor, {
     action: "menu.item_create",
     targetType: "menu_item",
     targetId: row.id,
     targetName: name,
-    details: { priceCents },
+    details: {
+      priceCents,
+      ...(portions.length > 0
+        ? { portions: portions.map((p) => `${p.name}: ${p.priceCents}`) }
+        : {}),
+    },
   })
   return c.json({ id: row.id }, 201)
 })
@@ -204,6 +281,7 @@ menuRoutes.post("/items/:id/update", requireRole(BOSS), async (c) => {
     priceCents?: unknown
     categoryId?: unknown
     active?: unknown
+    portions?: unknown
   } | null
   const patch: {
     name?: string
@@ -212,6 +290,7 @@ menuRoutes.post("/items/:id/update", requireRole(BOSS), async (c) => {
     active?: boolean
   } = {}
   const details: Record<string, unknown> = {}
+  let portions: PortionInput[] | undefined
 
   if (body?.name !== undefined) {
     const name = cleanName(body.name)
@@ -224,6 +303,16 @@ menuRoutes.post("/items/:id/update", requireRole(BOSS), async (c) => {
     if (price === null) return c.json({ error: "bad_price" }, 400)
     patch.priceCents = price
     details.priceCents = { from: item.priceCents, to: price }
+  }
+  if (body?.portions !== undefined) {
+    const parsed = parsePortions(body.portions)
+    if (!parsed) return c.json({ error: "bad_portions" }, 400)
+    portions = parsed
+    // With sizes, the dish's own price follows the lowest size
+    if (parsed.length > 0) {
+      patch.priceCents = Math.min(...parsed.map((p) => p.priceCents))
+    }
+    details.portions = parsed.map((p) => `${p.name}: ${p.priceCents}`)
   }
   if (body?.categoryId !== undefined) {
     if (typeof body.categoryId !== "string") {
@@ -243,7 +332,7 @@ menuRoutes.post("/items/:id/update", requireRole(BOSS), async (c) => {
     patch.active = body.active
     details.active = body.active
   }
-  if (Object.keys(patch).length === 0) {
+  if (Object.keys(patch).length === 0 && portions === undefined) {
     return c.json({ error: "nothing_to_change" }, 400)
   }
 
@@ -257,7 +346,11 @@ menuRoutes.post("/items/:id/update", requireRole(BOSS), async (c) => {
     return c.json({ error: "name_taken" }, 409)
   }
 
-  await db.update(menuItems).set(patch).where(eq(menuItems.id, item.id))
+  if (Object.keys(patch).length > 0) {
+    await db.update(menuItems).set(patch).where(eq(menuItems.id, item.id))
+  }
+  if (portions !== undefined) await savePortions(db, item.id, portions)
+
   await logAudit(db, actor, {
     action: "menu.item_update",
     targetType: "menu_item",

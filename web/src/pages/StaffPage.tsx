@@ -293,7 +293,7 @@ export default function StaffPage() {
   )
 
   return (
-    <div className="mx-auto max-w-3xl space-y-5">
+    <div className="w-full space-y-5">
       <div className="flex items-end justify-between gap-3">
         <div>
           <Link
@@ -331,14 +331,14 @@ export default function StaffPage() {
         </div>
       )}
 
-      <ul className="space-y-3">{activeMembers.map(renderCard)}</ul>
+      <ul className="grid items-start gap-3 md:grid-cols-2 min-[1700px]:grid-cols-3">{activeMembers.map(renderCard)}</ul>
 
       {inactiveMembers.length > 0 && (
         <section className="space-y-3">
           <h2 className="px-1 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
             {t("staff.inactive")} ({inactiveMembers.length})
           </h2>
-          <ul className="space-y-3">{inactiveMembers.map(renderCard)}</ul>
+          <ul className="grid items-start gap-3 md:grid-cols-2 min-[1700px]:grid-cols-3">{inactiveMembers.map(renderCard)}</ul>
         </section>
       )}
 
