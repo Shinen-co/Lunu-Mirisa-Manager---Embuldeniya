@@ -7,6 +7,7 @@ import { loginAttempts, staff } from "./db/schema"
 import { verifyPin } from "./lib/pin"
 import { PIN_LENGTH } from "./lib/roles"
 import { auditRoutes } from "./routes/audit"
+import { menuRoutes } from "./routes/menu"
 import { staffRoutes } from "./routes/staff"
 
 type Bindings = {
@@ -41,6 +42,9 @@ app.route("/api/staff", staffRoutes)
 
 // Audit log (owner only)
 app.route("/api/audit", auditRoutes)
+
+// Menu (everyone reads; owner and manager edit; cashier can mark sold out)
+app.route("/api/menu", menuRoutes)
 
 // Staff shown on the role screen (names and roles only, never PIN data)
 app.get("/api/branches/:branchId/staff", async (c) => {

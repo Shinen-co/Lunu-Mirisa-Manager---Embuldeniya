@@ -322,7 +322,9 @@ export default function StaffPage() {
 
       {query.isError && (
         <div className="space-y-3">
-          <p className="text-sm text-red-600">{t("staff.errors.generic")}</p>
+                    <p className="text-sm text-red-600">
+            {t("staff.errors.generic")} ({query.error.message})
+          </p>
           <Button variant="outline" onClick={() => query.refetch()}>
             {t("login.retry")}
           </Button>

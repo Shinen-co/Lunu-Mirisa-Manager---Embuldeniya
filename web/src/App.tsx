@@ -7,7 +7,11 @@ import { clearSession, loadSession, saveSession } from "@/lib/session"
 import { router } from "@/router"
 import type { Session } from "@/lib/api"
 
-const queryClient = new QueryClient()
+// Fail fast (one retry) instead of spinning, and never pause when a phone
+// wrongly reports being offline
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: 1, networkMode: "always" } },
+})
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(() => loadSession())

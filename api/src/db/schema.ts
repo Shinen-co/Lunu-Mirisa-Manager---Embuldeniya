@@ -65,3 +65,29 @@ export const auditLog = sqliteTable(
   },
   (t) => [index("audit_log_created_idx").on(t.createdAt)]
 )
+
+
+export const menuCategories = sqliteTable("menu_categories", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  name: text("name").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+})
+
+// Prices are stored in cents (LKR x 100) so money never has rounding errors.
+// Items are hidden (active = false), never deleted, so old orders keep their names.
+export const menuItems = sqliteTable("menu_items", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  categoryId: text("category_id")
+    .notNull()
+    .references(() => menuCategories.id),
+  name: text("name").notNull(),
+  priceCents: integer("price_cents").notNull(),
+  soldOut: integer("sold_out", { mode: "boolean" }).notNull().default(false),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+})

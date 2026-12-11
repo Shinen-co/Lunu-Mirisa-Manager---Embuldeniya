@@ -29,6 +29,13 @@
       "when": 1796934976567,
       "tag": "0003_stale_skrulls",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796936234322,
+      "tag": "0004_lumpy_bastion",
+      "breakpoints": true
     }
   ]
 }
