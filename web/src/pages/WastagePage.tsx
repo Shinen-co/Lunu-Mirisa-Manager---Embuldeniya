@@ -41,6 +41,7 @@ const BAR: Record<WasteReason, string> = {
   returned: "bg-sky-400",
   other: "bg-neutral-400",
 }
+const COLS = "lg:grid-cols-[6rem_minmax(0,1.6fr)_8rem_11rem_8rem]"
 
 function DeleteDialog({
   token,
@@ -188,7 +189,7 @@ export default function WastagePage() {
             </Button>
           </div>
           <div className="mt-3 text-xs text-white/75">{t("wastage.lost")}</div>
-          <div className="text-4xl font-semibold tracking-tight tabular-nums">{formatRs(total)}</div>
+          <div className="text-4xl font-semibold tabular-nums tracking-tight">{formatRs(total)}</div>
           <div className="mt-1 text-xs text-white/75">
             {t("wastage.entries")}: {data?.summary.count ?? 0}
           </div>
@@ -240,45 +241,71 @@ export default function WastagePage() {
       </div>
 
       {data && data.entries.length > 0 && (
-        <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2 2xl:grid-cols-3">
-          {data.entries.map((e) => {
-            const open = openId === e.id
-            return (
-              <li key={e.id}>
-                <Surface className={cn(e.status === "void" && "opacity-60")}>
+        <Surface className="overflow-hidden">
+          <div
+            className={cn(
+              "hidden gap-4 border-b border-black/5 bg-neutral-50 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wider text-neutral-400 lg:grid",
+              COLS
+            )}
+          >
+            <span>{t("wastage.colDate")}</span>
+            <span>{t("wastage.colItem")}</span>
+            <span>{t("wastage.colAmount")}</span>
+            <span>{t("wastage.colReason")}</span>
+            <span className="text-right">{t("wastage.colCost")}</span>
+          </div>
+          <ul className="divide-y divide-black/5">
+            {data.entries.map((e) => {
+              const open = openId === e.id
+              const voided = e.status === "void"
+              const reasonChip = (
+                <span
+                  className={cn(
+                    "inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                    voided ? "bg-neutral-200 text-neutral-700" : CHIP[e.reason]
+                  )}
+                >
+                  {voided ? t("wastage.deleted") : t(`wastage.reasons.${e.reason}`)}
+                </span>
+              )
+              return (
+                <li key={e.id} className={cn(voided && "opacity-60")}>
                   <button
                     type="button"
                     onClick={() => setOpenId(open ? null : e.id)}
-                    className="flex w-full touch-manipulation items-center gap-3 px-4 py-3 text-left"
+                    className={cn(
+                      "grid w-full touch-manipulation grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-3 text-left sm:px-5 lg:gap-4",
+                      COLS
+                    )}
                   >
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate font-semibold">{e.itemName}</div>
-                      <div className="truncate text-xs text-neutral-500">
+                    <span className="hidden text-sm text-neutral-500 lg:block">
+                      {dayLabel(e.wastedOn)}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block truncate font-semibold">{e.itemName}</span>
+                      <span className="block truncate text-xs text-neutral-500 lg:hidden">
                         {dayLabel(e.wastedOn)} · {formatQty(e.qty, e.unit)}
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div
+                      </span>
+                    </span>
+                    <span className="hidden text-sm lg:block">{formatQty(e.qty, e.unit)}</span>
+                    <span className="hidden lg:block">{reasonChip}</span>
+                    <span className="text-right">
+                      <span
                         className={cn(
-                          "font-semibold tabular-nums",
-                          e.status === "void" && "line-through"
+                          "block font-semibold tabular-nums",
+                          voided && "line-through"
                         )}
                       >
                         {formatRs(e.costCents)}
-                      </div>
-                      <span
-                        className={cn(
-                          "inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                          e.status === "void" ? "bg-neutral-200 text-neutral-700" : CHIP[e.reason]
-                        )}
-                      >
-                        {e.status === "void" ? t("wastage.deleted") : t(`wastage.reasons.${e.reason}`)}
                       </span>
-                    </div>
+                      <span className="mt-0.5 block lg:hidden">{reasonChip}</span>
+                    </span>
                   </button>
                   {open && (
-                    <div className="flex items-center justify-between gap-3 border-t border-black/5 px-4 py-2.5 text-xs text-neutral-500">
-                      <span className="min-w-0 truncate italic">{e.note ?? e.createdByName}</span>
+                    <div className="flex items-center justify-between gap-3 border-t border-dashed border-neutral-300 bg-neutral-50/60 px-4 py-2.5 text-xs text-neutral-500 sm:px-5">
+                      <span className="min-w-0 truncate italic">
+                        {e.note ?? e.createdByName}
+                      </span>
                       {e.status === "active" && (
                         <button
                           type="button"
@@ -290,11 +317,11 @@ export default function WastagePage() {
                       )}
                     </div>
                   )}
-                </Surface>
-              </li>
-            )
-          })}
-        </ul>
+                </li>
+              )
+            })}
+          </ul>
+        </Surface>
       )}
       {data && data.entries.length === 0 && <EmptyState>{t("wastage.empty")}</EmptyState>}
 

@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { AnimatePresence, motion } from "framer-motion"
 import {
   ArrowLeft,
-  ChevronDown,
+  ChevronRight,
   KeyRound,
   Lock,
   LockOpen,
@@ -21,6 +20,13 @@ import {
   StaffFormDialog,
 } from "@/components/staff/StaffDialogs"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui-kit/dialog"
+import { EmptyState, PageHeader, Surface } from "@/components/ui-kit/page"
 import {
   ApiError,
   listStaff,
@@ -48,28 +54,7 @@ const ROLE_STYLE: Record<Role, string> = {
   delivery: "bg-rose-100 text-rose-800",
 }
 
-function Chip({
-  tone = "neutral",
-  children,
-}: {
-  tone?: "neutral" | "amber"
-  children: ReactNode
-}) {
-  return (
-    <span
-      className={cn(
-        "rounded-full px-2 py-0.5 text-[11px] font-semibold",
-        tone === "amber"
-          ? "bg-amber-100 text-amber-800"
-          : "bg-neutral-200 text-neutral-700"
-      )}
-    >
-      {children}
-    </span>
-  )
-}
-
-function ActionButton({
+function ActionRow({
   icon: Icon,
   label,
   onClick,
@@ -85,138 +70,15 @@ function ActionButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "flex touch-manipulation select-none items-center justify-center gap-2 rounded-2xl px-3 py-3 text-sm font-semibold transition-colors",
+        "flex w-full touch-manipulation select-none items-center gap-3 rounded-xl px-4 py-3.5 text-left font-medium transition-colors",
         danger
           ? "bg-red-50 text-red-700 hover:bg-red-100"
-          : "bg-neutral-100 text-neutral-800 hover:bg-neutral-200"
+          : "bg-neutral-50 text-neutral-800 hover:bg-neutral-100"
       )}
     >
-      <Icon className="size-4 shrink-0" />
-      <span className="truncate">{label}</span>
+      <Icon className="size-5 shrink-0" />
+      {label}
     </button>
-  )
-}
-
-function StaffCard({
-  m,
-  open,
-  onToggle,
-  onEdit,
-  onPin,
-  onUnlock,
-  onDeactivate,
-  onReactivate,
-}: {
-  m: StaffMember
-  open: boolean
-  onToggle: () => void
-  onEdit: () => void
-  onPin: () => void
-  onUnlock: () => void
-  onDeactivate: () => void
-  onReactivate: () => void
-}) {
-  const { t } = useTranslation()
-
-  const header = (
-    <>
-      <span className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-red-500 to-red-700 text-lg font-semibold text-white shadow-md shadow-red-600/25">
-        {m.name.trim().charAt(0).toUpperCase()}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="truncate text-base font-semibold">{m.name}</span>
-          {m.isSelf && <Chip>{t("staff.you")}</Chip>}
-          {m.locked && <Chip tone="amber">{t("staff.locked")}</Chip>}
-        </span>
-        <span
-          className={cn(
-            "mt-1 inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold",
-            ROLE_STYLE[m.role]
-          )}
-        >
-          {t(`roles.${m.role}`)}
-        </span>
-      </span>
-    </>
-  )
-
-  return (
-    <li
-      className={cn(
-        "overflow-hidden rounded-3xl border border-white/80 bg-white/80 shadow-[0_2px_20px_rgba(0,0,0,0.05)] backdrop-blur transition-shadow",
-        open && "shadow-[0_8px_30px_rgba(0,0,0,0.10)] ring-1 ring-red-200",
-        !m.active && "opacity-70"
-      )}
-    >
-      {m.canManage ? (
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-expanded={open}
-          className="flex w-full touch-manipulation select-none items-center gap-4 p-4 text-left"
-        >
-          {header}
-          <ChevronDown
-            className={cn(
-              "size-5 shrink-0 text-neutral-400 transition-transform",
-              open && "rotate-180 text-red-600"
-            )}
-          />
-        </button>
-      ) : (
-        <div className="flex w-full items-center gap-4 p-4">
-          {header}
-          <span className="flex shrink-0 items-center gap-1 text-xs text-neutral-400">
-            <Lock className="size-3.5" />
-            {t("staff.ownerOnly")}
-          </span>
-        </div>
-      )}
-
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="overflow-hidden"
-          >
-            <div className="grid grid-cols-2 gap-2 border-t border-black/5 p-3 sm:grid-cols-4">
-              <ActionButton icon={Pencil} label={t("staff.edit")} onClick={onEdit} />
-              <ActionButton
-                icon={KeyRound}
-                label={t("staff.resetPin")}
-                onClick={onPin}
-              />
-              {m.locked && (
-                <ActionButton
-                  icon={LockOpen}
-                  label={t("staff.unlock")}
-                  onClick={onUnlock}
-                />
-              )}
-              {m.active && !m.isSelf && (
-                <ActionButton
-                  icon={UserX}
-                  danger
-                  label={t("staff.deactivate")}
-                  onClick={onDeactivate}
-                />
-              )}
-              {!m.active && (
-                <ActionButton
-                  icon={UserCheck}
-                  label={t("staff.reactivate")}
-                  onClick={onReactivate}
-                />
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </li>
   )
 }
 
@@ -227,7 +89,7 @@ export default function StaffPage() {
   const token = session.token
   const actorRole = session.user.role
   const [dialog, setDialog] = useState<DialogState>(null)
-  const [openId, setOpenId] = useState<string | null>(null)
+  const [sheetId, setSheetId] = useState<string | null>(null)
   const [actionError, setActionError] = useState("")
 
   const query = useQuery({
@@ -235,7 +97,6 @@ export default function StaffPage() {
     queryFn: () => listStaff(token),
   })
 
-  // An expired or revoked session sends the person back to the login page
   useEffect(() => {
     if (query.error instanceof ApiError && query.error.status === 401) logout()
   }, [query.error, logout])
@@ -260,69 +121,53 @@ export default function StaffPage() {
     () =>
       [...(query.data ?? [])].sort(
         (a, b) =>
+          Number(b.active) - Number(a.active) ||
           ROLES.indexOf(a.role) - ROLES.indexOf(b.role) ||
           a.name.localeCompare(b.name)
       ),
     [query.data]
   )
-  const activeMembers = members.filter((m) => m.active)
-  const inactiveMembers = members.filter((m) => !m.active)
-
+  const sheetMember = members.find((m) => m.id === sheetId)
+  const close = () => setDialog(null)
   const pick = (next: DialogState) => {
-    setOpenId(null)
+    setSheetId(null)
     setDialog(next)
   }
   const runQuick = (kind: "unlock" | "reactivate", member: StaffMember) => {
-    setOpenId(null)
+    setSheetId(null)
     quick.mutate({ kind, member })
   }
-  const close = () => setDialog(null)
-
-  const renderCard = (m: StaffMember) => (
-    <StaffCard
-      key={m.id}
-      m={m}
-      open={openId === m.id}
-      onToggle={() => setOpenId(openId === m.id ? null : m.id)}
-      onEdit={() => pick({ kind: "form", member: m })}
-      onPin={() => pick({ kind: "pin", member: m })}
-      onUnlock={() => runQuick("unlock", m)}
-      onDeactivate={() => pick({ kind: "deactivate", member: m })}
-      onReactivate={() => runQuick("reactivate", m)}
-    />
-  )
 
   return (
-    <div className="w-full space-y-5">
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <Link
-            to="/settings"
-            className="flex items-center gap-1 text-sm font-medium text-red-600"
-          >
-            <ArrowLeft className="size-4" />
-            {t("nav.settings")}
-          </Link>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight">
-            {t("nav.accounts")}
-          </h1>
-        </div>
-        <Button
-          className="h-11 rounded-full bg-red-600 px-5 text-white shadow-md shadow-red-600/25 hover:bg-red-700"
-          onClick={() => pick({ kind: "form", member: null })}
+    <div className="w-full space-y-4">
+      <div>
+        <Link
+          to="/settings"
+          className="mb-1 flex w-fit items-center gap-1 text-sm font-medium text-red-600"
         >
-          <UserPlus className="size-4" />
-          {t("staff.add")}
-        </Button>
+          <ArrowLeft className="size-4" />
+          {t("nav.settings")}
+        </Link>
+        <PageHeader
+          title={t("nav.accounts")}
+          actions={
+            <Button
+              className="h-10 rounded-full bg-red-600 px-3.5 text-white hover:bg-red-700 sm:px-5"
+              aria-label={t("staff.add")}
+              onClick={() => setDialog({ kind: "form", member: null })}
+            >
+              <UserPlus className="size-4" />
+              <span className="hidden sm:inline">{t("staff.add")}</span>
+            </Button>
+          }
+        />
       </div>
 
       {actionError && <p className="text-sm text-red-600">{actionError}</p>}
-
       {query.isPending && <p className="text-neutral-500">…</p>}
-
       {query.isError && (
         <div className="space-y-3">
-                    <p className="text-sm text-red-600">
+          <p className="text-sm text-red-600">
             {t("staff.errors.generic")} ({query.error.message})
           </p>
           <Button variant="outline" onClick={() => query.refetch()}>
@@ -330,25 +175,123 @@ export default function StaffPage() {
           </Button>
         </div>
       )}
+      {query.isSuccess && members.length === 0 && <EmptyState>{t("staff.errors.generic")}</EmptyState>}
 
-      <ul className="grid items-start gap-3 md:grid-cols-2 min-[1700px]:grid-cols-3">{activeMembers.map(renderCard)}</ul>
+      {members.length > 0 && (
+        <Surface className="overflow-hidden">
+          <ul className="divide-y divide-black/5">
+            {members.map((m) => (
+              <li key={m.id}>
+                <button
+                  type="button"
+                  disabled={!m.canManage}
+                  onClick={() => setSheetId(m.id)}
+                  className={cn(
+                    "flex w-full touch-manipulation items-center gap-3 px-4 py-3 text-left sm:px-5",
+                    !m.active && "opacity-60"
+                  )}
+                >
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-red-50 font-semibold text-red-600">
+                    {m.name.trim().charAt(0).toUpperCase()}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="truncate font-semibold">{m.name}</span>
+                      {m.isSelf && (
+                        <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-[10px] font-semibold text-neutral-700">
+                          {t("staff.you")}
+                        </span>
+                      )}
+                      {m.locked && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                          {t("staff.locked")}
+                        </span>
+                      )}
+                      {!m.active && (
+                        <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-[10px] font-semibold text-neutral-700">
+                          {t("staff.inactive")}
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      className={cn(
+                        "mt-0.5 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold lg:hidden",
+                        ROLE_STYLE[m.role]
+                      )}
+                    >
+                      {t(`roles.${m.role}`)}
+                    </span>
+                  </span>
+                  <span
+                    className={cn(
+                      "hidden rounded-full px-2.5 py-0.5 text-xs font-semibold lg:inline-block",
+                      ROLE_STYLE[m.role]
+                    )}
+                  >
+                    {t(`roles.${m.role}`)}
+                  </span>
+                  {m.canManage ? (
+                    <ChevronRight className="size-5 shrink-0 text-neutral-300" />
+                  ) : (
+                    <span className="flex shrink-0 items-center gap-1 text-xs text-neutral-400">
+                      <Lock className="size-3.5" />
+                      {t("staff.ownerOnly")}
+                    </span>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Surface>
+      )}
 
-      {inactiveMembers.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="px-1 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-            {t("staff.inactive")} ({inactiveMembers.length})
-          </h2>
-          <ul className="grid items-start gap-3 md:grid-cols-2 min-[1700px]:grid-cols-3">{inactiveMembers.map(renderCard)}</ul>
-        </section>
+      {sheetMember && (
+        <Dialog open onOpenChange={(open) => !open && setSheetId(null)}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>{sheetMember.name}</DialogTitle>
+              <p className="text-sm text-neutral-500">{t(`roles.${sheetMember.role}`)}</p>
+            </DialogHeader>
+            <div className="space-y-2 pb-6">
+              <ActionRow
+                icon={Pencil}
+                label={t("staff.edit")}
+                onClick={() => pick({ kind: "form", member: sheetMember })}
+              />
+              <ActionRow
+                icon={KeyRound}
+                label={t("staff.resetPin")}
+                onClick={() => pick({ kind: "pin", member: sheetMember })}
+              />
+              {sheetMember.locked && (
+                <ActionRow
+                  icon={LockOpen}
+                  label={t("staff.unlock")}
+                  onClick={() => runQuick("unlock", sheetMember)}
+                />
+              )}
+              {sheetMember.active && !sheetMember.isSelf && (
+                <ActionRow
+                  icon={UserX}
+                  danger
+                  label={t("staff.deactivate")}
+                  onClick={() => pick({ kind: "deactivate", member: sheetMember })}
+                />
+              )}
+              {!sheetMember.active && (
+                <ActionRow
+                  icon={UserCheck}
+                  label={t("staff.reactivate")}
+                  onClick={() => runQuick("reactivate", sheetMember)}
+                />
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       {dialog?.kind === "form" && (
-        <StaffFormDialog
-          token={token}
-          actorRole={actorRole}
-          member={dialog.member}
-          onClose={close}
-        />
+        <StaffFormDialog token={token} actorRole={actorRole} member={dialog.member} onClose={close} />
       )}
       {dialog?.kind === "pin" && (
         <ResetPinDialog token={token} member={dialog.member} onClose={close} />
