@@ -4,6 +4,7 @@ import { ChevronDown, LogOut } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/lib/auth-context"
+import { useStockAlerts } from "@/lib/alerts"
 import { groupsFor, isActivePath, isDim } from "@/lib/nav"
 import { cn } from "@/lib/utils"
 
@@ -14,7 +15,8 @@ export default function Sidebar() {
   const role = session.user.role
   // The owner is not a floor person, so their Floor group starts collapsed
   const [openFloor, setOpenFloor] = useState(role !== "owner")
-  const groups = groupsFor(role)
+    const groups = groupsFor(role)
+  const stockAlerts = useStockAlerts()
 
   const groupTitle =
     "px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-neutral-400"
@@ -78,6 +80,11 @@ export default function Sidebar() {
                         >
                           <Icon className="size-5 shrink-0" />
                           <span className="truncate">{t(`nav.${item.key}`)}</span>
+                          {item.key === "stock" && stockAlerts > 0 && (
+                            <span className="ml-auto rounded-full bg-amber-500 px-2 py-0.5 text-[11px] font-bold text-white">
+                              {stockAlerts}
+                            </span>
+                          )}
                         </Link>
                       </li>
                     )

@@ -236,3 +236,296 @@ export const updateItem = (
 
 export const setSoldOut = (token: string, id: string, soldOut: boolean) =>
   authed<{ ok: true }>(token, `/api/menu/items/${id}/sold-out`, { soldOut })
+
+
+
+
+
+
+// ---------- Stock ----------
+
+export type StockUnit = "g" | "ml" | "pcs"
+export type StockStatus = "ok" | "soon" | "low" | "finished"
+
+export type StockItem = {
+  id: string
+  name: string
+  unit: StockUnit
+  category: string | null
+  reorderLevel: number
+    orderUpTo: number | null
+  supplierId: string | null
+  deliveryDays: number
+  active: boolean
+  qty: number
+  valueCents: number
+  status: StockStatus
+}
+
+export type StockMovement = {
+  id: number
+  createdAt: number
+  type: string
+  qtyDelta: number
+  valueDelta: number
+  note: string | null
+  actorName: string
+  qtyAfter: number
+}
+
+export const getStock = (token: string) =>
+  authed<{
+    items: StockItem[]
+    totals: { valueCents: number; lowCount: number; finishedCount: number }
+  }>(token, "/api/stock")
+
+export const createStockItem = (
+  token: string,
+  input: {
+    name: string
+    unit: StockUnit
+    category?: string | null
+        reorderLevel: number
+    orderUpTo?: number | null
+    supplierId?: string | null
+    deliveryDays?: number
+  }
+) => authed<{ id: string }>(token, "/api/stock/items", input)
+
+export const updateStockItem = (
+  token: string,
+  id: string,
+  input: {
+    name?: string
+    category?: string | null
+    reorderLevel?: number
+        orderUpTo?: number | null
+    supplierId?: string | null
+    deliveryDays?: number
+    active?: boolean
+  }
+) => authed<{ ok: true }>(token, `/api/stock/items/${id}/update`, input)
+
+export const countStockItem = (
+  token: string,
+  id: string,
+  input: {
+    countedQty: number
+    expectedQty: number
+    valueCents?: number
+    note?: string
+  }
+) => authed<{ item: StockItem }>(token, `/api/stock/items/${id}/count`, input)
+
+export const getStockMovements = (token: string, id: string) =>
+  authed<{ item: StockItem; movements: StockMovement[] }>(
+    token,
+    `/api/stock/items/${id}/movements`
+  )
+
+export const getStockCheck = (token: string) =>
+  authed<{
+    ok: boolean
+    items: number
+    movements: number
+    totalValueCents: number
+    problems: string[]
+  }>(token, "/api/stock/check")
+
+
+
+
+
+
+  // ---------- Restock ----------
+
+export type Supplier = {
+  id: string
+  name: string
+  phone: string | null
+  notes: string | null
+  active: boolean
+}
+
+export type PurchaseLine = {
+  itemId: string
+  name: string
+  unit: StockUnit
+  qty: number
+  costCents: number
+}
+
+export type Purchase = {
+  id: string
+  purchasedOn: string
+  supplierName: string | null
+  invoiceNo: string | null
+  paid: boolean
+  totalCents: number
+  note: string | null
+  status: "active" | "void"
+  createdByName: string
+  voidedByName: string | null
+  voidReason: string | null
+  lines: PurchaseLine[]
+}
+
+export type OrderItem = {
+  id: string
+  name: string
+  unit: StockUnit
+  qty: number
+  reorderLevel: number
+  status: StockStatus
+  dailyUse: number
+  daysLeft: number | null
+  deliveryDays: number
+  suggestedQty: number
+  estCostCents: number | null
+  supplierId: string | null
+  supplierName: string | null
+  supplierPhone: string | null
+}
+
+export const listSuppliers = (token: string) =>
+  authed<Supplier[]>(token, "/api/restock/suppliers")
+
+export const createSupplier = (
+  token: string,
+  input: { name: string; phone?: string | null; notes?: string | null }
+) => authed<{ id: string }>(token, "/api/restock/suppliers", input)
+
+export const updateSupplier = (
+  token: string,
+  id: string,
+  input: {
+    name?: string
+    phone?: string | null
+    notes?: string | null
+    active?: boolean
+  }
+) => authed<{ ok: true }>(token, `/api/restock/suppliers/${id}/update`, input)
+
+export const createPurchase = (
+  token: string,
+  input: {
+    id: string
+    purchasedOn: string
+    supplierId?: string
+    invoiceNo?: string
+    paid: boolean
+    lines: { itemId: string; qty: number; costCents: number }[]
+  }
+) =>
+  authed<{
+    id: string
+    totalCents: number
+    duplicate?: boolean
+    warningLimitsSet?: { itemId: string; name: string; reorderLevel: number }[]
+  }>(token, "/api/restock/purchases", input)
+
+export const listPurchases = (token: string, month: string) =>
+  authed<{
+    month: string
+    summary: { spentCents: number; count: number; unpaidCents: number }
+    purchases: Purchase[]
+  }>(token, `/api/restock/purchases?month=${month}`)
+
+export const cancelPurchase = (token: string, id: string, reason?: string) =>
+  authed<{ ok: true }>(token, `/api/restock/purchases/${id}/cancel`, { reason })
+
+export const getOrderList = (token: string) =>
+  authed<{
+    items: OrderItem[]
+    counts: { finished: number; low: number; soon: number }
+    coverDays: number
+    usageDays: number
+  }>(token, "/api/restock/order-list")
+
+  // ---------- Wastage and alerts ----------
+
+export type WasteReason =
+  | "spoiled"
+  | "dropped"
+  | "kitchen_error"
+  | "returned"
+  | "other"
+
+export type WasteEntry = {
+  id: string
+  wastedOn: string
+  itemId: string
+  itemName: string
+  unit: StockUnit
+  qty: number
+  reason: WasteReason
+  note: string | null
+  costCents: number
+  status: "active" | "void"
+  createdByName: string
+}
+
+export const listWastage = (token: string, month: string) =>
+  authed<{
+    month: string
+    summary: {
+      count: number
+      costCents: number
+      byReason: { reason: WasteReason; count: number; costCents: number }[]
+    }
+    entries: WasteEntry[]
+  }>(token, `/api/wastage?month=${month}`)
+
+export const logWaste = (
+  token: string,
+  input: {
+    id: string
+    itemId: string
+    qty: number
+    reason: WasteReason
+    note?: string
+  }
+) =>
+  authed<{ id: string; costCents: number; duplicate?: boolean }>(
+    token,
+    "/api/wastage",
+    input
+  )
+
+export const cancelWaste = (token: string, id: string) =>
+  authed<{ ok: true }>(token, `/api/wastage/${id}/cancel`, {})
+
+export const getStockSummary = (token: string) =>
+  authed<{ lowCount: number; finishedCount: number }>(token, "/api/stock/summary")
+
+
+
+// ---------- Recipes ----------
+
+export type RecipeLine = {
+  itemId: string
+  portionId: string | null
+  stockItemId: string
+  qty: number
+}
+
+export type RecipeIngredient = {
+  id: string
+  name: string
+  unit: StockUnit
+  qty: number
+  valueCents: number
+  costPerBase: number | null // cents per g / ml / piece, for showing costs only
+}
+
+export const getRecipes = (token: string) =>
+  authed<{ lines: RecipeLine[]; ingredients: RecipeIngredient[] }>(token, "/api/recipes")
+
+export const saveRecipe = (
+  token: string,
+  itemId: string,
+  scopes: {
+    portionId: string | null
+    lines: { stockItemId: string; qty: number }[]
+  }[]
+) => authed<{ ok: true }>(token, `/api/recipes/items/${itemId}`, { scopes })

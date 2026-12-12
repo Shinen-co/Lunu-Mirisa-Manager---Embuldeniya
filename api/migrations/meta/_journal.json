@@ -43,6 +43,41 @@
       "when": 1796959468942,
       "tag": "0005_spotty_northstar",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796973887035,
+      "tag": "0006_cheerful_living_mummy",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796973979868,
+      "tag": "0007_stock_triggers",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797020182675,
+      "tag": "0008_fat_blacklash",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1797043532204,
+      "tag": "0009_gray_black_cat",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1797061002463,
+      "tag": "0010_abnormal_gabe_jones",
+      "breakpoints": true
     }
   ]
 }

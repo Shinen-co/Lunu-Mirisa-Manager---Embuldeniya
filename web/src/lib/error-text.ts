@@ -11,9 +11,39 @@ export function staffErrorText(t: TFunction, err: unknown, role?: Role): string 
   })
 }
 
-
-
 export function menuErrorText(t: TFunction, err: unknown): string {
   const code = err instanceof ApiError ? err.code : "generic"
   return t(`menu.errors.${code}`, { defaultValue: t("menu.errors.generic") })
+}
+
+export function stockErrorText(t: TFunction, err: unknown): string {
+  const code = err instanceof ApiError ? err.code : "generic"
+  return t(`stock.errors.${code}`, { defaultValue: t("stock.errors.generic") })
+}
+
+// Restock messages first, then the stock ones, then a generic fallback
+export function restockErrorText(t: TFunction, err: unknown): string {
+  const code = err instanceof ApiError ? err.code : "generic"
+  return t(`restock.errors.${code}`, {
+    defaultValue: t(`stock.errors.${code}`, {
+      defaultValue: t("stock.errors.generic"),
+    }),
+  })
+}
+
+export function wastageErrorText(t: TFunction, err: unknown): string {
+  const code = err instanceof ApiError ? err.code : "generic"
+  return t(`wastage.errors.${code}`, {
+    defaultValue: t(`stock.errors.${code}`, {
+      defaultValue: t("stock.errors.generic"),
+    }),
+  })
+}
+
+
+
+
+export function recipeErrorText(t: TFunction, err: unknown): string {
+  const code = err instanceof ApiError ? err.code : "generic"
+  return t(`recipe.errors.${code}`, { defaultValue: t("recipe.errors.generic") })
 }

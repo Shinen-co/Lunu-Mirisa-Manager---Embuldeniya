@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Pencil, Plus, Search } from "lucide-react"
+import { CookingPot, Pencil, Plus, Search } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { CategoryDialog, ItemDialog } from "@/components/menu/MenuDialogs"
+import { RecipeDialog } from "@/components/menu/RecipeDialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
   ApiError,
   getMenu,
+  getRecipes,
   setSoldOut,
   type MenuCategory,
   type MenuItem,
@@ -16,29 +18,43 @@ import {
 import { useAuth } from "@/lib/auth-context"
 import { menuErrorText } from "@/lib/error-text"
 import { formatRs } from "@/lib/money"
+import { linesFor, marginPct, portionCost, portionsPossible } from "@/lib/recipes"
 import { cn } from "@/lib/utils"
 
 type DialogState =
   | { kind: "item"; item: MenuItem | null }
   | { kind: "category"; category: MenuCategory | null }
+  | { kind: "recipe"; item: MenuItem }
   | null
+
+type RecipeInfo = { tone: "none" | "ok" | "out"; text: string }
+
+const TONE: Record<RecipeInfo["tone"], string> = {
+  none: "bg-amber-50 text-amber-800",
+  ok: "bg-neutral-100 text-neutral-700",
+  out: "bg-red-50 text-red-700",
+}
 
 function ItemCard({
   item,
   portions,
   categoryName,
+  recipe,
   isBoss,
   busy,
   onEdit,
   onToggle,
+  onRecipe,
 }: {
   item: MenuItem
   portions: MenuPortion[]
   categoryName?: string
+  recipe: RecipeInfo | null
   isBoss: boolean
   busy: boolean
   onEdit: () => void
   onToggle: () => void
+  onRecipe: () => void
 }) {
   const { t } = useTranslation()
   return (
@@ -109,6 +125,28 @@ function ItemCard({
           {formatRs(item.priceCents)}
         </div>
       )}
+
+      {recipe && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation()
+            onRecipe()
+          }}
+          className={cn(
+            "flex touch-manipulation select-none items-center justify-between gap-3 rounded-2xl px-3 py-2.5 text-left text-sm",
+            TONE[recipe.tone]
+          )}
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <CookingPot className="size-4 shrink-0 opacity-70" />
+            <span className="truncate">{recipe.text}</span>
+          </span>
+          <span className="shrink-0 text-xs font-semibold text-red-600">
+            {t("recipe.edit")}
+          </span>
+        </button>
+      )}
     </li>
   )
 }
@@ -125,6 +163,11 @@ export default function MenuPage() {
   const [actionError, setActionError] = useState("")
 
   const query = useQuery({ queryKey: ["menu"], queryFn: () => getMenu(token) })
+  const recipeQuery = useQuery({
+    queryKey: ["recipes"],
+    queryFn: () => getRecipes(token),
+    enabled: isBoss,
+  })
 
   useEffect(() => {
     if (query.error instanceof ApiError && query.error.status === 401) logout()
@@ -159,6 +202,42 @@ export default function MenuPage() {
     return map
   }, [query.data])
 
+  const ingredients = recipeQuery.data?.ingredients ?? []
+  const ingMap = useMemo(() => new Map(ingredients.map((i) => [i.id, i])), [ingredients])
+  const recipeLines = useMemo(() => recipeQuery.data?.lines ?? [], [recipeQuery.data])
+
+  function recipeInfo(item: MenuItem): RecipeInfo | null {
+    if (!isBoss || !recipeQuery.data) return null
+    const ps = portionsByItem.get(item.id) ?? []
+    const scopes: { id: string | null }[] =
+      ps.length > 0 ? ps.map((p) => ({ id: p.id })) : [{ id: null }]
+    const filled = scopes.filter((s) => linesFor(recipeLines, item.id, s.id).length > 0)
+    if (filled.length === 0) return { tone: "none", text: t("recipe.none") }
+
+    const short = new Set<string>()
+    for (const s of filled) {
+      const pos = portionsPossible(linesFor(recipeLines, item.id, s.id), ingMap)
+      if (pos && pos.count === 0) pos.short.forEach((n) => short.add(n))
+    }
+    if (short.size > 0) {
+      return { tone: "out", text: t("recipe.outOf", { names: [...short].join(", ") }) }
+    }
+    if (ps.length === 0) {
+      const cost = portionCost(linesFor(recipeLines, item.id, null), ingMap).cents
+      return {
+        tone: "ok",
+        text: t("recipe.summary", {
+          cost: formatRs(cost),
+          pct: marginPct(item.priceCents, cost),
+        }),
+      }
+    }
+    return {
+      tone: filled.length < scopes.length ? "none" : "ok",
+      text: t("recipe.sizesDone", { done: filled.length, total: scopes.length }),
+    }
+  }
+
   const current = categories.find((c) => c.id === selected) ?? categories[0]
   const allItems = (query.data?.items ?? []).filter((i) => categoryName.has(i.categoryId))
   const q = search.trim().toLowerCase()
@@ -179,10 +258,12 @@ export default function MenuPage() {
       item={i}
       portions={portionsByItem.get(i.id) ?? []}
       categoryName={q ? categoryName.get(i.categoryId) : undefined}
+      recipe={recipeInfo(i)}
       isBoss={isBoss}
       busy={toggle.isPending}
       onEdit={() => setDialog({ kind: "item", item: i })}
       onToggle={() => toggle.mutate(i)}
+      onRecipe={() => setDialog({ kind: "recipe", item: i })}
     />
   )
 
@@ -211,9 +292,7 @@ export default function MenuPage() {
         )}
       >
         {c.name}
-        <span className={cn("opacity-70", variant === "chip" && "ml-1.5")}>
-          {countIn(c.id)}
-        </span>
+        <span className={cn("opacity-70", variant === "chip" && "ml-1.5")}>{countIn(c.id)}</span>
       </button>
     ))
 
@@ -224,9 +303,7 @@ export default function MenuPage() {
         onClick={() => setDialog({ kind: "category", category: null })}
         className={cn(
           "flex touch-manipulation select-none items-center gap-1.5 border border-dashed border-neutral-300 text-sm font-medium text-neutral-500",
-          variant === "chip"
-            ? "shrink-0 rounded-full px-4 py-2.5"
-            : "w-full rounded-2xl px-4 py-3"
+          variant === "chip" ? "shrink-0 rounded-full px-4 py-2.5" : "w-full rounded-2xl px-4 py-3"
         )}
       >
         <Plus className="size-4" />
@@ -281,7 +358,6 @@ export default function MenuPage() {
 
       {query.isSuccess && (
         <div className="xl:grid xl:grid-cols-[14rem_minmax(0,1fr)] xl:gap-8">
-          {/* Wide screens: category rail on the left */}
           <aside className="hidden xl:block">
             <div className="sticky top-8 space-y-1">
               {categoryButtons("rail")}
@@ -290,7 +366,6 @@ export default function MenuPage() {
           </aside>
 
           <div className="min-w-0 space-y-4">
-            {/* Phones and tablets: category chips on top */}
             <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 xl:hidden">
               {categoryButtons("chip")}
               {addCategoryButton("chip")}
@@ -303,9 +378,7 @@ export default function MenuPage() {
             {(current || q) && (
               <section className="space-y-3">
                 <div className="flex items-center gap-2 px-1">
-                  <h2 className="text-lg font-semibold">
-                    {q ? t("menu.search") : current?.name}
-                  </h2>
+                  <h2 className="text-lg font-semibold">{q ? t("menu.search") : current?.name}</h2>
                   {isBoss && current && !q && (
                     <button
                       type="button"
@@ -351,6 +424,17 @@ export default function MenuPage() {
       )}
       {dialog?.kind === "category" && (
         <CategoryDialog token={token} category={dialog.category} onClose={close} />
+      )}
+      {dialog?.kind === "recipe" && recipeQuery.data && (
+        <RecipeDialog
+          key={dialog.item.id}
+          token={token}
+          item={dialog.item}
+          portions={portionsByItem.get(dialog.item.id) ?? []}
+          lines={recipeQuery.data.lines}
+          ingredients={recipeQuery.data.ingredients}
+          onClose={close}
+        />
       )}
     </div>
   )

@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   Trash2,
+  Truck,
   TrendingUp,
   Trophy,
   Undo2,
@@ -51,7 +52,8 @@ export const NAV_ITEMS: NavItem[] = [
 
   // Back office
   { key: "menu", path: "/menu", icon: UtensilsCrossed, group: "backOffice", show: ["owner", "manager", "cashier"] },
-  { key: "stock", path: "/stock", icon: Boxes, group: "backOffice", show: ["owner", "manager"] },
+   { key: "stock", path: "/stock", icon: Boxes, group: "backOffice", show: ["owner", "manager"] },
+  { key: "restock", path: "/restock", icon: Truck, group: "backOffice", show: ["owner", "manager"] },
   { key: "wastage", path: "/wastage", icon: Trash2, group: "backOffice", show: ["owner", "manager"] },
 
   // Money and people

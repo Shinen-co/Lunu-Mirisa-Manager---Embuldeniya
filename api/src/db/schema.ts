@@ -107,3 +107,168 @@ export const menuPortions = sqliteTable("menu_portions", {
   sortOrder: integer("sort_order").notNull().default(0),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
 })
+
+
+
+
+
+// An ingredient. Quantities are always whole base units: g, ml or pcs.
+export const stockItems = sqliteTable("stock_items", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  name: text("name").notNull(),
+  unit: text("unit", { enum: ["g", "ml", "pcs"] }).notNull(),
+  category: text("category"),
+  reorderLevel: integer("reorder_level").notNull().default(0), // warning limit
+    orderUpTo: integer("order_up_to"), // quantity to have after re-ordering
+  supplierId: text("supplier_id").references(() => suppliers.id),
+  deliveryDays: integer("delivery_days").notNull().default(1),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  createdAt: integer("created_at")
+    .notNull()
+    .$defaultFn(() => Date.now()),
+})
+
+// The ledger. Every change to stock is one row here and rows are never edited or
+// deleted (the database refuses). Quantity on hand = sum of qty_delta, stock value
+// = sum of value_delta (cents).
+export const stockMovements = sqliteTable(
+  "stock_movements",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    itemId: text("item_id")
+      .notNull()
+      .references(() => stockItems.id),
+    createdAt: integer("created_at").notNull(),
+    type: text("type", {
+      enum: ["opening", "count", "purchase", "sale", "waste", "reversal"],
+    }).notNull(),
+    qtyDelta: integer("qty_delta").notNull(),
+    valueDelta: integer("value_delta").notNull(),
+    note: text("note"),
+    refType: text("ref_type"),
+    refId: text("ref_id"),
+    // Stops the same event (e.g. one order line) from being applied twice
+    refKey: text("ref_key").unique(),
+    actorId: text("actor_id").notNull(),
+    actorName: text("actor_name").notNull(),
+  },
+  (t) => [index("stock_movements_item_idx").on(t.itemId, t.id)]
+)
+
+
+
+
+
+
+export const suppliers = sqliteTable("suppliers", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  name: text("name").notNull(),
+  phone: text("phone"), // digits only, with country code, e.g. 94771234567
+  notes: text("notes"),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  createdAt: integer("created_at")
+    .notNull()
+    .$defaultFn(() => Date.now()),
+})
+
+// Money going out. Restock creates one automatically; the Expenses page will add
+// the other kinds later. Rows are voided, never deleted.
+export const expenses = sqliteTable("expenses", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  spentOn: text("spent_on").notNull(), // YYYY-MM-DD, Sri Lanka date
+  category: text("category").notNull(),
+  description: text("description"),
+  amountCents: integer("amount_cents").notNull(),
+  paid: integer("paid", { mode: "boolean" }).notNull().default(true),
+  supplierId: text("supplier_id"),
+  sourceType: text("source_type"), // e.g. "purchase"
+  sourceId: text("source_id"),
+  status: text("status", { enum: ["active", "void"] })
+    .notNull()
+    .default("active"),
+  createdAt: integer("created_at").notNull(),
+  createdById: text("created_by_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+})
+
+// A delivery. The id is made by the screen, so sending it twice saves it once.
+export const purchases = sqliteTable("purchases", {
+  id: text("id").primaryKey(),
+  purchasedOn: text("purchased_on").notNull(), // YYYY-MM-DD
+  supplierId: text("supplier_id"),
+  invoiceNo: text("invoice_no"),
+  paid: integer("paid", { mode: "boolean" }).notNull().default(true),
+  totalCents: integer("total_cents").notNull(),
+  note: text("note"),
+  expenseId: text("expense_id"),
+  status: text("status", { enum: ["active", "void"] })
+    .notNull()
+    .default("active"),
+  createdAt: integer("created_at").notNull(),
+  createdById: text("created_by_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  voidedAt: integer("voided_at"),
+  voidedByName: text("voided_by_name"),
+  voidReason: text("void_reason"),
+})
+
+export const purchaseLines = sqliteTable("purchase_lines", {
+  id: text("id").primaryKey(),
+  purchaseId: text("purchase_id")
+    .notNull()
+    .references(() => purchases.id),
+  itemId: text("item_id")
+    .notNull()
+    .references(() => stockItems.id),
+  qty: integer("qty").notNull(), // base units
+  costCents: integer("cost_cents").notNull(), // total for this line
+})
+
+
+
+// Food thrown away or lost. Its cost is the exact money taken out of the stock.
+export const wastage = sqliteTable("wastage", {
+  id: text("id").primaryKey(), // made by the screen, so a double tap saves once
+  wastedOn: text("wasted_on").notNull(), // YYYY-MM-DD, Sri Lanka date
+  itemId: text("item_id")
+    .notNull()
+    .references(() => stockItems.id),
+  qty: integer("qty").notNull(), // base units
+  reason: text("reason", {
+    enum: ["spoiled", "dropped", "kitchen_error", "returned", "other"],
+  }).notNull(),
+  note: text("note"),
+  costCents: integer("cost_cents").notNull(),
+  status: text("status", { enum: ["active", "void"] })
+    .notNull()
+    .default("active"),
+  createdAt: integer("created_at").notNull(),
+  createdById: text("created_by_id").notNull(),
+  createdByName: text("created_by_name").notNull(),
+  voidedAt: integer("voided_at"),
+  voidedByName: text("voided_by_name"),
+})
+
+
+
+// What one portion of a dish uses. If a dish has sizes, each size has its own lines
+// (portion_id set); otherwise the dish has one set (portion_id empty).
+export const recipeLines = sqliteTable("recipe_lines", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  itemId: text("item_id")
+    .notNull()
+    .references(() => menuItems.id),
+  portionId: text("portion_id").references(() => menuPortions.id),
+  stockItemId: text("stock_item_id")
+    .notNull()
+    .references(() => stockItems.id),
+  qty: integer("qty").notNull(), // base units (g, ml, pcs) per one portion
+})

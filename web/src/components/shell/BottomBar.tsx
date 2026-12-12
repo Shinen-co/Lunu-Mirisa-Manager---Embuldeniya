@@ -10,6 +10,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { useStockAlerts } from "@/lib/alerts"
 import { useAuth } from "@/lib/auth-context"
 import {
   BOTTOM_BAR,
@@ -25,7 +26,9 @@ import { cn } from "@/lib/utils"
 const BADGES: Record<string, number> = {}
 
 function Badge({ itemKey }: { itemKey?: string }) {
-  const count = itemKey ? (BADGES[itemKey] ?? 0) : 0
+    const stockAlerts = useStockAlerts()
+  const count =
+    itemKey === "stock" ? stockAlerts : itemKey ? (BADGES[itemKey] ?? 0) : 0
   if (count <= 0) return null
   return (
     <span className="absolute -right-2 -top-2 flex min-w-4 items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-4 text-white ring-2 ring-white">

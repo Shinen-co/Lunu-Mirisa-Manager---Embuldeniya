@@ -8,6 +8,10 @@ import { verifyPin } from "./lib/pin"
 import { PIN_LENGTH } from "./lib/roles"
 import { auditRoutes } from "./routes/audit"
 import { menuRoutes } from "./routes/menu"
+import { recipeRoutes } from "./routes/recipes"
+import { restockRoutes } from "./routes/restock"
+import { stockRoutes } from "./routes/stock"
+import { wastageRoutes } from "./routes/wastage"
 import { staffRoutes } from "./routes/staff"
 
 type Bindings = {
@@ -45,6 +49,18 @@ app.route("/api/audit", auditRoutes)
 
 // Menu (everyone reads; owner and manager edit; cashier can mark sold out)
 app.route("/api/menu", menuRoutes)
+
+// Stock ledger (owner and manager)
+app.route("/api/stock", stockRoutes)
+
+// Deliveries, suppliers and the order list (owner and manager)
+app.route("/api/restock", restockRoutes)
+
+// Recipes: what each dish uses (owner and manager)
+app.route("/api/recipes", recipeRoutes)
+
+// Wastage (owner and manager)
+app.route("/api/wastage", wastageRoutes)
 
 // Staff shown on the role screen (names and roles only, never PIN data)
 app.get("/api/branches/:branchId/staff", async (c) => {
