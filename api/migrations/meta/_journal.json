@@ -78,6 +78,13 @@
       "when": 1797061002463,
       "tag": "0010_abnormal_gabe_jones",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1797096855832,
+      "tag": "0011_stock_guard",
+      "breakpoints": true
     }
   ]
 }

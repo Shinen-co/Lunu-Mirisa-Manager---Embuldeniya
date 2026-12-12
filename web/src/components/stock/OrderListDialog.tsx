@@ -7,7 +7,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog"
+} from "@/components/ui-kit/dialog"
 import { getOrderList } from "@/lib/api"
 import { formatRs } from "@/lib/money"
 import { formatQty } from "@/lib/units"

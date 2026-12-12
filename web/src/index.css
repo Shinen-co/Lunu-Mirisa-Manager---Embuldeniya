@@ -202,3 +202,14 @@
     animation: none;
   }
 }
+
+
+
+
+
+
+/* Brand red for primary buttons everywhere */
+:root {
+  --primary: oklch(0.577 0.245 27.325);
+  --primary-foreground: oklch(0.985 0 0);
+}

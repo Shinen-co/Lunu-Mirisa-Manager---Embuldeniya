@@ -9,7 +9,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog"
+} from "@/components/ui-kit/dialog"
 import { QtyInput } from "@/components/stock/QtyInput"
 import {
   saveRecipe,

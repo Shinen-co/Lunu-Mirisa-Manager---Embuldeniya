@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/d1"
 import type { Role } from "../db/schema"
 import { logAudit } from "../lib/audit"
 import { requireRole, type AuthEnv } from "../lib/auth"
+import { consumeDish, restoreDish } from "../lib/consume"
 import { loadStock } from "./stock"
 
 export const recipeRoutes = new Hono<AuthEnv>()
@@ -150,5 +151,104 @@ recipeRoutes.post("/items/:id", requireRole(BOSS), async (c) => {
     targetName: item.name,
     details: { lines: scopes.reduce((sum, s) => sum + s.lines.length, 0) },
   })
+  return c.json({ ok: true })
+})
+
+
+
+
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+// Dishes that cannot be made right now because an ingredient ran out
+recipeRoutes.get("/paused", requireRole(BOSS), async (c) => {
+  const d1 = c.env.DB
+  const stock = new Map(
+    (await loadStock(d1)).map((r) => [r.id, { name: r.name, qty: r.qty }])
+  )
+  const rows = await d1
+    .prepare(
+      `SELECT rl.item_id AS item_id, mi.name AS item_name, mp.name AS size_name,
+              rl.portion_id AS portion_id, rl.stock_item_id AS stock_item_id, rl.qty AS qty
+       FROM recipe_lines rl
+       JOIN menu_items mi ON mi.id = rl.item_id
+       LEFT JOIN menu_portions mp ON mp.id = rl.portion_id
+       WHERE mi.active = 1 AND (rl.portion_id IS NULL OR mp.active = 1)`
+    )
+    .all<{
+      item_id: string
+      item_name: string
+      size_name: string | null
+      portion_id: string | null
+      stock_item_id: string
+      qty: number
+    }>()
+
+  const scopes = new Map<string, { itemId: string; name: string; missing: Set<string> }>()
+  for (const r of rows.results) {
+    const key = `${r.item_id}:${r.portion_id ?? ""}`
+    const scope = scopes.get(key) ?? {
+      itemId: r.item_id,
+      name: r.size_name ? `${r.item_name} (${r.size_name})` : r.item_name,
+      missing: new Set<string>(),
+    }
+    const have = stock.get(r.stock_item_id)
+    if (!have || have.qty < r.qty) scope.missing.add(have?.name ?? "?")
+    scopes.set(key, scope)
+  }
+  return c.json(
+    [...scopes.values()]
+      .filter((s) => s.missing.size > 0)
+      .map((s) => ({ itemId: s.itemId, name: s.name, missing: [...s.missing] }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  )
+})
+
+// TEST TOOL: sells some portions of a dish so you can watch the stock move.
+// Remove (or keep for managers) once real orders exist.
+recipeRoutes.post("/test-sale", requireRole(BOSS), async (c) => {
+  const actor = c.get("actor")
+  const d1 = c.env.DB
+  const body = (await c.req.json().catch(() => null)) as {
+    key?: unknown
+    itemId?: unknown
+    portionId?: unknown
+    qty?: unknown
+  } | null
+  if (typeof body?.key !== "string" || !UUID.test(body.key) || typeof body.itemId !== "string") {
+    return c.json({ error: "bad_request" }, 400)
+  }
+  const result = await consumeDish(d1, actor, {
+    lineKey: `test-${body.key}`,
+    itemId: body.itemId,
+    portionId: typeof body.portionId === "string" ? body.portionId : null,
+    qty: typeof body.qty === "number" ? body.qty : 1,
+  })
+  if (result.status === "short") return c.json({ error: "short", missing: result.missing }, 409)
+  if (result.status !== "ok") {
+    return c.json({ error: result.status }, result.status === "duplicate" ? 409 : 400)
+  }
+  const item = await d1
+    .prepare(`SELECT name FROM menu_items WHERE id = ?1`)
+    .bind(body.itemId)
+    .first<{ name: string }>()
+  await logAudit(drizzle(d1), actor, {
+    action: "recipe.test_sale",
+    targetType: "menu_item",
+    targetId: body.itemId,
+    targetName: item?.name ?? "",
+    details: { costCents: result.costCents },
+  })
+  return c.json(result)
+})
+
+recipeRoutes.post("/test-sale/undo", requireRole(BOSS), async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { key?: unknown } | null
+  if (typeof body?.key !== "string" || !UUID.test(body.key)) {
+    return c.json({ error: "bad_request" }, 400)
+  }
+  const outcome = await restoreDish(c.env.DB, c.get("actor"), `test-${body.key}`)
+  if (outcome === "nothing") return c.json({ error: "not_found" }, 404)
+  if (outcome === "already") return c.json({ error: "already_void" }, 409)
   return c.json({ ok: true })
 })

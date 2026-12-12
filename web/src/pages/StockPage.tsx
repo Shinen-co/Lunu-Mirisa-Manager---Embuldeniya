@@ -1,28 +1,24 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import {
-  Ban,
-  Boxes,
-  ClipboardList,
-  Clock,
-  Plus,
-  Search,
-  Settings,
-  ShieldCheck,
-  TrendingDown,
-  type LucideIcon,
-} from "lucide-react"
+import { Ban, ClipboardList, Plus, ShieldCheck } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { DeliveryDialog } from "@/components/stock/DeliveryDialog"
 import { OrderListDialog } from "@/components/stock/OrderListDialog"
-import { LevelBar, StatusChip } from "@/components/stock/StockBits"
 import { StockDetailDialog } from "@/components/stock/StockDetailDialog"
 import { FixAmountDialog, StockItemDialog } from "@/components/stock/StockDialogs"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import {
+  Chip,
+  ChipRow,
+  EmptyState,
+  PageHeader,
+  SearchField,
+  Surface,
+} from "@/components/ui-kit/page"
 import {
   ApiError,
   getOrderList,
+  getPausedDishes,
   getStock,
   getStockCheck,
   listSuppliers,
@@ -34,22 +30,38 @@ import { formatRs } from "@/lib/money"
 import { avgCostText, formatQty } from "@/lib/units"
 import { cn } from "@/lib/utils"
 
-type Filter = "all" | "finished" | "low" | "soon"
+type Filter = "all" | StockStatus
 type Sub =
   | { kind: "new" }
-  | { kind: "fix" | "edit"; id: string }
-  | { kind: "delivery"; itemId?: string }
+  | { kind: "fix" | "edit" | "delivery"; id: string }
+  | { kind: "deliveryAny" }
   | { kind: "order" }
   | null
 
 const RANK = { finished: 0, low: 1, soon: 2, ok: 3 } as const
-const STRIP: Record<StockStatus, string> = {
+const DOT: Record<StockStatus, string> = {
+  ok: "bg-emerald-500",
+  soon: "bg-sky-500",
+  low: "bg-amber-500",
+  finished: "bg-red-500",
+}
+const TEXT: Record<StockStatus, string> = {
+  ok: "text-neutral-400",
+  soon: "text-sky-600",
+  low: "text-amber-600",
+  finished: "text-red-600",
+}
+const FILL: Record<StockStatus, string> = {
   ok: "bg-emerald-400",
   soon: "bg-sky-400",
   low: "bg-amber-400",
-  finished: "bg-red-500",
+  finished: "bg-red-400",
 }
-const COLUMNS = "xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1.3fr)_8rem_9rem_auto]"
+
+function fillPct(i: StockItem): number {
+  const max = Math.max(i.orderUpTo ?? 0, i.reorderLevel * 3, i.qty, 1)
+  return Math.min(100, (i.qty / max) * 100)
+}
 
 export default function StockPage() {
   const { t } = useTranslation()
@@ -65,6 +77,10 @@ export default function StockPage() {
   const orderQuery = useQuery({
     queryKey: ["stock", "order-list"],
     queryFn: () => getOrderList(token),
+  })
+  const pausedQuery = useQuery({
+    queryKey: ["stock", "paused"],
+    queryFn: () => getPausedDishes(token),
   })
   const supplierQuery = useQuery({
     queryKey: ["restock", "suppliers"],
@@ -87,6 +103,7 @@ export default function StockPage() {
   const activeSuppliers = suppliers.filter((s) => s.active)
   const activeItems = items.filter((i) => i.active)
   const toOrder = (orderQuery.data?.items ?? []).filter((o) => o.suggestedQty > 0).length
+  const paused = pausedQuery.data ?? []
 
   const statusOf = (i: StockItem): StockStatus => orderById.get(i.id)?.status ?? i.status
   const count = (s: StockStatus) => activeItems.filter((i) => statusOf(i) === s).length
@@ -98,33 +115,7 @@ export default function StockPage() {
     .sort((a, b) => RANK[statusOf(a)] - RANK[statusOf(b)] || a.name.localeCompare(b.name))
   const inactive = filter === "all" ? items.filter((i) => !i.active && matches(i)) : []
 
-  const tile = (
-    key: Filter,
-    label: string,
-    Icon: LucideIcon,
-    value: number,
-    tone: string
-  ) => (
-    <button
-      key={key}
-      type="button"
-      onClick={() => setFilter(filter === key && key !== "all" ? "all" : key)}
-      className={cn(
-        "flex touch-manipulation select-none items-center gap-3 rounded-3xl p-4 text-left transition",
-        tone,
-        value === 0 && key !== "all" && "opacity-60",
-        filter === key && "ring-2 ring-red-500 ring-offset-2 ring-offset-[#fdf8f1]"
-      )}
-    >
-      <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-white/70">
-        <Icon className="size-5" />
-      </span>
-      <span>
-        <span className="block text-3xl font-semibold leading-none tracking-tight">{value}</span>
-        <span className="mt-1 block text-xs font-medium opacity-80">{label}</span>
-      </span>
-    </button>
-  )
+  const gridClass = "grid grid-cols-1 gap-2 lg:grid-cols-2 2xl:grid-cols-3"
 
   const renderRow = (i: StockItem) => {
     const status = statusOf(i)
@@ -132,84 +123,47 @@ export default function StockPage() {
     const sup = i.supplierId ? supplierById.get(i.supplierId) : undefined
     const hasOrder = !!order && order.suggestedQty > 0
     return (
-      <li
-        key={i.id}
-        className={cn(
-          "relative grid gap-3 px-5 py-4 xl:items-center xl:gap-6 xl:px-6",
-          COLUMNS,
-          !i.active && "opacity-60"
-        )}
-      >
-        <span className={cn("absolute inset-y-3 left-0 w-1 rounded-r-full", STRIP[status])} />
-
-        <div className="flex items-start justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setDetailId(i.id)}
-            className="min-w-0 text-left"
-          >
-            <span className="block truncate text-base font-semibold">{i.name}</span>
-            <span className="block truncate text-xs text-neutral-400">
-              {sup?.name ?? t("stock.noSupplier")} · {avgCostText(i.valueCents, i.qty, i.unit)}
-            </span>
-          </button>
-          {i.active && (
-            <span className="xl:hidden">
-              <StatusChip status={status} />
-            </span>
-          )}
-        </div>
-
-        <div>
-          <div className="text-2xl font-semibold tracking-tight">{formatQty(i.qty, i.unit)}</div>
-          <div className="mt-2 max-w-sm">
-            <LevelBar item={i} />
-          </div>
-        </div>
-
-        <div className="hidden xl:block">{i.active && <StatusChip status={status} />}</div>
-
-        <div
-          className={cn(
-            "text-sm font-semibold text-red-600 xl:text-neutral-700",
-            !hasOrder && "hidden xl:block"
-          )}
-        >
-          {hasOrder ? (
-            t("stock.orderQty", { qty: formatQty(order.suggestedQty, i.unit) })
-          ) : (
-            <span className="font-normal text-neutral-300">-</span>
-          )}
-        </div>
-
-        <div className="flex gap-2 xl:justify-end">
-          {i.active && (
-            <>
+      <li key={i.id}>
+        <Surface className={cn("overflow-hidden", !i.active && "opacity-60")}>
+          <div className="flex items-center gap-3 px-4 py-3">
+            <span className={cn("size-2.5 shrink-0 rounded-full", DOT[status])} />
+            <button
+              type="button"
+              onClick={() => setDetailId(i.id)}
+              className="min-w-0 flex-1 touch-manipulation select-none text-left"
+            >
+              <div className="truncate font-semibold">{i.name}</div>
+              <div className="truncate text-xs text-neutral-400">
+                {sup?.name ?? t("stock.noSupplier")}
+              </div>
+            </button>
+            <div className="text-right">
+              <div className="font-semibold tabular-nums">{formatQty(i.qty, i.unit)}</div>
+              <div className={cn("text-xs tabular-nums", hasOrder ? "font-medium text-red-600" : TEXT[status])}>
+                {hasOrder
+                  ? t("stock.orderQty", { qty: formatQty(order.suggestedQty, i.unit) })
+                  : status === "ok"
+                    ? avgCostText(i.valueCents, i.qty, i.unit)
+                    : status === "finished"
+                      ? t("stock.cardFinished")
+                      : status === "low"
+                        ? t("stock.cardLow")
+                        : t("stock.cardSoon")}
+              </div>
+            </div>
+            {i.active && (
               <Button
-                className="h-10 flex-1 rounded-full bg-red-600 px-4 text-white hover:bg-red-700 xl:flex-none"
-                onClick={() => setSub({ kind: "delivery", itemId: i.id })}
+                className="hidden h-9 shrink-0 rounded-full bg-red-600 px-4 text-sm text-white hover:bg-red-700 sm:inline-flex"
+                onClick={() => setSub({ kind: "delivery", id: i.id })}
               >
                 {t("stock.delivery")}
               </Button>
-              <Button
-                variant="outline"
-                className="h-10 flex-1 rounded-full px-4 xl:flex-none"
-                onClick={() => setSub({ kind: "fix", id: i.id })}
-              >
-                {t("stock.fixAmount")}
-              </Button>
-            </>
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t("stock.settings")}
-            className="size-10 shrink-0 rounded-full"
-            onClick={() => setSub({ kind: "edit", id: i.id })}
-          >
-            <Settings className="size-5" />
-          </Button>
-        </div>
+            )}
+          </div>
+          <div className="h-1 bg-neutral-100">
+            <div className={cn("h-full", FILL[status])} style={{ width: `${fillPct(i)}%` }} />
+          </div>
+        </Surface>
       </li>
     )
   }
@@ -218,50 +172,35 @@ export default function StockPage() {
   const subItem = sub && "id" in sub ? byId.get(sub.id) : undefined
 
   return (
-    <div className="w-full space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">{t("nav.stock")}</h1>
-          {query.data && (
-            <p className="text-sm text-neutral-500">
-              {t("stock.value")}: {formatRs(query.data.totals.valueCents)}
-            </p>
-          )}
-        </div>
-        <div className="flex w-full flex-wrap items-center gap-2 md:w-auto">
-          <div className="relative min-w-0 flex-1 md:w-64 md:flex-none">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("stock.search")}
-              className="h-11 rounded-full bg-white/80 pl-9"
-            />
-          </div>
-          <Button
-            variant="outline"
-            className="h-11 shrink-0 rounded-full px-4"
-            onClick={() => setSub({ kind: "order" })}
-          >
-            <ClipboardList className="size-4" />
-            {t("stock.whatToOrder")}
-            {toOrder > 0 && (
-              <span className="ml-1 rounded-full bg-red-600 px-2 py-0.5 text-[11px] font-bold text-white">
-                {toOrder}
-              </span>
-            )}
-          </Button>
-          <Button
-            className="h-11 shrink-0 rounded-full bg-red-600 px-5 text-white shadow-md shadow-red-600/25 hover:bg-red-700"
-            onClick={() => setSub({ kind: "new" })}
-          >
-            <Plus className="size-4" />
-            {t("stock.add")}
-          </Button>
-        </div>
-      </div>
+    <div className="w-full space-y-4">
+      <PageHeader
+        title={t("nav.stock")}
+        subtitle={
+          query.data ? `${t("stock.value")}: ${formatRs(query.data.totals.valueCents)}` : undefined
+        }
+        actions={
+          <>
+            <Button
+              variant="outline"
+              className="hidden h-10 rounded-full px-4 sm:inline-flex"
+              onClick={() => setSub({ kind: "order" })}
+            >
+              <ClipboardList className="size-4" />
+              {t("stock.whatToOrder")}
+            </Button>
+            <Button
+              className="h-10 rounded-full bg-red-600 px-3.5 text-white hover:bg-red-700 sm:px-5"
+              aria-label={t("stock.add")}
+              onClick={() => setSub({ kind: "new" })}
+            >
+              <Plus className="size-4" />
+              <span className="hidden sm:inline">{t("stock.add")}</span>
+            </Button>
+          </>
+        }
+      />
 
-      <p className="text-sm text-neutral-500">{t("stock.hint2")}</p>
+      <SearchField value={search} onChange={setSearch} placeholder={t("stock.search")} />
 
       {notice && (
         <div className="flex items-start justify-between gap-3 rounded-2xl bg-sky-50 p-4 text-sm text-sky-900">
@@ -286,45 +225,73 @@ export default function StockPage() {
 
       {query.isSuccess && (
         <>
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            {tile("all", t("stock.cardAll"), Boxes, activeItems.length, "bg-white/85 text-neutral-700 shadow-sm")}
-            {tile("finished", t("stock.cardFinished"), Ban, count("finished"), "bg-red-50 text-red-700")}
-            {tile("low", t("stock.cardLow"), TrendingDown, count("low"), "bg-amber-50 text-amber-700")}
-            {tile("soon", t("stock.cardSoon"), Clock, count("soon"), "bg-sky-50 text-sky-700")}
-          </div>
-
-          {items.length === 0 && <p className="text-neutral-500">{t("stock.empty")}</p>}
-          {items.length > 0 && visible.length === 0 && inactive.length === 0 && (
-            <p className="text-neutral-500">{t("stock.nothingFound")}</p>
+          {toOrder > 0 && (
+            <button
+              type="button"
+              onClick={() => setSub({ kind: "order" })}
+              className="flex w-full touch-manipulation items-center justify-between gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-left text-amber-900"
+            >
+              <span className="flex items-center gap-2.5 text-sm font-semibold">
+                <ClipboardList className="size-4 shrink-0" />
+                {t("stock.needOrder", { n: toOrder })}
+              </span>
+              <span className="shrink-0 text-sm font-semibold">{t("stock.openList")} →</span>
+            </button>
           )}
 
-          {(visible.length > 0 || inactive.length > 0) && (
-            <div className="overflow-hidden rounded-3xl border border-white/80 bg-white/90 shadow-[0_2px_20px_rgba(0,0,0,0.05)]">
-              <div
-                className={cn(
-                  "hidden border-b border-black/5 bg-neutral-50/80 px-6 py-3 text-[11px] font-semibold uppercase tracking-wider text-neutral-400 xl:grid xl:gap-6",
-                  COLUMNS
-                )}
-              >
-                <span>{t("stock.colItem")}</span>
-                <span>{t("stock.colStock")}</span>
-                <span>{t("stock.colStatus")}</span>
-                <span>{t("stock.colOrder")}</span>
-                <span className="w-60" />
+          {paused.length > 0 && (
+            <div className="rounded-2xl bg-red-50 px-4 py-3 text-red-900">
+              <div className="flex items-center gap-2.5 text-sm font-semibold">
+                <Ban className="size-4 shrink-0" />
+                {t("stock.paused", { n: paused.length })}
               </div>
-              <ul className="divide-y divide-black/5">{visible.map(renderRow)}</ul>
-              {inactive.length > 0 && (
-                <>
-                  <div className="border-t border-black/5 bg-neutral-50/80 px-6 py-2 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                    {t("stock.inactive")} ({inactive.length})
-                  </div>
-                  <ul className="divide-y divide-black/5">{inactive.map(renderRow)}</ul>
-                </>
-              )}
+              <ul className="mt-1.5 space-y-0.5 pl-6 text-xs">
+                {paused.slice(0, 4).map((p) => (
+                  <li key={p.name}>
+                    {t("stock.pausedLine", { name: p.name, missing: p.missing.join(", ") })}
+                  </li>
+                ))}
+                {paused.length > 4 && <li>+{paused.length - 4}</li>}
+              </ul>
             </div>
           )}
 
-          <div className="space-y-3 pt-1">
+          <ChipRow>
+            <Chip active={filter === "all"} onClick={() => setFilter("all")}>
+              {t("stock.all")}
+              <span className="opacity-60">{activeItems.length}</span>
+            </Chip>
+            <Chip dot={DOT.finished} active={filter === "finished"} onClick={() => setFilter("finished")}>
+              {t("stock.cardFinished")}
+              <span className="opacity-60">{count("finished")}</span>
+            </Chip>
+            <Chip dot={DOT.low} active={filter === "low"} onClick={() => setFilter("low")}>
+              {t("stock.cardLow")}
+              <span className="opacity-60">{count("low")}</span>
+            </Chip>
+            <Chip dot={DOT.soon} active={filter === "soon"} onClick={() => setFilter("soon")}>
+              {t("stock.cardSoon")}
+              <span className="opacity-60">{count("soon")}</span>
+            </Chip>
+          </ChipRow>
+
+          {items.length === 0 && <EmptyState>{t("stock.empty")}</EmptyState>}
+          {items.length > 0 && visible.length === 0 && inactive.length === 0 && (
+            <EmptyState>{t("stock.nothingFound")}</EmptyState>
+          )}
+
+          <ul className={gridClass}>{visible.map(renderRow)}</ul>
+
+          {inactive.length > 0 && (
+            <>
+              <h2 className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
+                {t("stock.inactive")} ({inactive.length})
+              </h2>
+              <ul className={gridClass}>{inactive.map(renderRow)}</ul>
+            </>
+          )}
+
+          <div className="space-y-3 pt-2">
             <button
               type="button"
               onClick={() => check.mutate()}
@@ -368,8 +335,13 @@ export default function StockPage() {
         <StockDetailDialog
           token={token}
           item={detailItem}
+          supplierName={detailItem.supplierId ? supplierById.get(detailItem.supplierId)?.name : undefined}
           onClose={() => setDetailId(null)}
-          onCount={() => {
+          onDelivery={() => {
+            setDetailId(null)
+            setSub({ kind: "delivery", id: detailItem.id })
+          }}
+          onFix={() => {
             setDetailId(null)
             setSub({ kind: "fix", id: detailItem.id })
           }}
@@ -395,12 +367,12 @@ export default function StockPage() {
         <FixAmountDialog key={subItem.id} token={token} item={subItem} onClose={() => setSub(null)} />
       )}
       {sub?.kind === "order" && <OrderListDialog token={token} onClose={() => setSub(null)} />}
-      {sub?.kind === "delivery" && (
+      {sub?.kind === "delivery" && subItem && (
         <DeliveryDialog
           token={token}
           suppliers={activeSuppliers}
           items={activeItems}
-          presetItemId={sub.itemId}
+          presetItemId={subItem.id}
           onClose={() => setSub(null)}
           onSaved={(limits) =>
             setNotice(

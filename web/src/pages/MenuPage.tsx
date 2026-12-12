@@ -1,11 +1,26 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CookingPot, Pencil, Plus, Search } from "lucide-react"
+import { CookingPot, Pencil, Plus } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { CategoryDialog, ItemDialog } from "@/components/menu/MenuDialogs"
 import { RecipeDialog } from "@/components/menu/RecipeDialog"
+import { TestSale } from "@/components/menu/TestSale"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui-kit/dialog"
+import {
+  Chip,
+  ChipRow,
+  EmptyState,
+  PageHeader,
+  SearchField,
+  Surface,
+  Switch,
+} from "@/components/ui-kit/page"
 import {
   ApiError,
   getMenu,
@@ -22,6 +37,7 @@ import { linesFor, marginPct, portionCost, portionsPossible } from "@/lib/recipe
 import { cn } from "@/lib/utils"
 
 type DialogState =
+  | { kind: "dish"; id: string }
   | { kind: "item"; item: MenuItem | null }
   | { kind: "category"; category: MenuCategory | null }
   | { kind: "recipe"; item: MenuItem }
@@ -29,126 +45,15 @@ type DialogState =
 
 type RecipeInfo = { tone: "none" | "ok" | "out"; text: string }
 
+const DOT: Record<RecipeInfo["tone"], string> = {
+  none: "bg-amber-400",
+  ok: "bg-emerald-500",
+  out: "bg-red-500",
+}
 const TONE: Record<RecipeInfo["tone"], string> = {
   none: "bg-amber-50 text-amber-800",
   ok: "bg-neutral-100 text-neutral-700",
   out: "bg-red-50 text-red-700",
-}
-
-function ItemCard({
-  item,
-  portions,
-  categoryName,
-  recipe,
-  isBoss,
-  busy,
-  onEdit,
-  onToggle,
-  onRecipe,
-}: {
-  item: MenuItem
-  portions: MenuPortion[]
-  categoryName?: string
-  recipe: RecipeInfo | null
-  isBoss: boolean
-  busy: boolean
-  onEdit: () => void
-  onToggle: () => void
-  onRecipe: () => void
-}) {
-  const { t } = useTranslation()
-  return (
-    <li
-      onClick={isBoss ? onEdit : undefined}
-      className={cn(
-        "flex flex-col gap-3 rounded-3xl border border-white/80 bg-white/85 p-4 shadow-[0_2px_20px_rgba(0,0,0,0.05)] backdrop-blur transition-shadow md:p-5",
-        isBoss && "cursor-pointer hover:shadow-[0_8px_30px_rgba(0,0,0,0.10)]",
-        item.soldOut && "bg-neutral-50",
-        !item.active && "opacity-60"
-      )}
-    >
-      <div className="flex items-start gap-3">
-        <button
-          type="button"
-          disabled={!isBoss}
-          className="min-w-0 flex-1 touch-manipulation select-none text-left"
-        >
-          <span
-            className={cn(
-              "block text-base font-semibold leading-snug",
-              item.soldOut && "text-neutral-400 line-through"
-            )}
-          >
-            {item.name}
-          </span>
-          {categoryName && (
-            <span className="block text-xs text-neutral-400">{categoryName}</span>
-          )}
-          {!item.active && (
-            <span className="mt-1 inline-block rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] font-semibold text-neutral-700">
-              {t("menu.hidden")}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          aria-pressed={item.soldOut}
-          aria-label={item.soldOut ? t("menu.markAvailable") : t("menu.markSoldOut")}
-          disabled={busy}
-          onClick={(e) => {
-            e.stopPropagation()
-            onToggle()
-          }}
-          className={cn(
-            "shrink-0 touch-manipulation select-none rounded-full px-4 py-2 text-xs font-semibold transition-colors",
-            item.soldOut
-              ? "bg-red-600 text-white"
-              : "bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
-          )}
-        >
-          {item.soldOut ? t("menu.soldOut") : t("menu.inStock")}
-        </button>
-      </div>
-
-      {portions.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {portions.map((p) => (
-            <span key={p.id} className="rounded-xl bg-neutral-100 px-3 py-1.5 text-sm">
-              <span className="text-neutral-500">{p.name}</span>{" "}
-              <span className="font-semibold">{formatRs(p.priceCents)}</span>
-            </span>
-          ))}
-        </div>
-      ) : (
-        <div className="text-xl font-semibold tracking-tight">
-          {formatRs(item.priceCents)}
-        </div>
-      )}
-
-      {recipe && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation()
-            onRecipe()
-          }}
-          className={cn(
-            "flex touch-manipulation select-none items-center justify-between gap-3 rounded-2xl px-3 py-2.5 text-left text-sm",
-            TONE[recipe.tone]
-          )}
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <CookingPot className="size-4 shrink-0 opacity-70" />
-            <span className="truncate">{recipe.text}</span>
-          </span>
-          <span className="shrink-0 text-xs font-semibold text-red-600">
-            {t("recipe.edit")}
-          </span>
-        </button>
-      )}
-    </li>
-  )
 }
 
 export default function MenuPage() {
@@ -226,16 +131,23 @@ export default function MenuPage() {
       const cost = portionCost(linesFor(recipeLines, item.id, null), ingMap).cents
       return {
         tone: "ok",
-        text: t("recipe.summary", {
-          cost: formatRs(cost),
-          pct: marginPct(item.priceCents, cost),
-        }),
+        text: t("recipe.summary", { cost: formatRs(cost), pct: marginPct(item.priceCents, cost) }),
       }
     }
     return {
       tone: filled.length < scopes.length ? "none" : "ok",
       text: t("recipe.sizesDone", { done: filled.length, total: scopes.length }),
     }
+  }
+
+  const priceText = (item: MenuItem) => {
+    const ps = portionsByItem.get(item.id) ?? []
+    if (ps.length === 0) return formatRs(item.priceCents)
+    const prices = ps.map((p) => p.priceCents)
+    const lo = Math.min(...prices)
+    const hi = Math.max(...prices)
+    const range = lo === hi ? formatRs(lo) : `${formatRs(lo)} – ${formatRs(hi)}`
+    return `${range} · ${t("menu.sizesCount", { n: ps.length })}`
   }
 
   const current = categories.find((c) => c.id === selected) ?? categories[0]
@@ -251,97 +163,93 @@ export default function MenuPage() {
   const totalActive = allItems.filter((i) => i.active).length
 
   const close = () => setDialog(null)
+  const dishItem = dialog?.kind === "dish" ? allItems.find((i) => i.id === dialog.id) : undefined
 
-  const renderCard = (i: MenuItem) => (
-    <ItemCard
-      key={i.id}
-      item={i}
-      portions={portionsByItem.get(i.id) ?? []}
-      categoryName={q ? categoryName.get(i.categoryId) : undefined}
-      recipe={recipeInfo(i)}
-      isBoss={isBoss}
-      busy={toggle.isPending}
-      onEdit={() => setDialog({ kind: "item", item: i })}
-      onToggle={() => toggle.mutate(i)}
-      onRecipe={() => setDialog({ kind: "recipe", item: i })}
-    />
-  )
-
-  const gridClass =
-    "grid grid-cols-1 items-start gap-3 min-[960px]:grid-cols-2 2xl:grid-cols-3 min-[1900px]:grid-cols-4"
-
-  const categoryButtons = (variant: "chip" | "rail") =>
-    categories.map((c) => (
-      <button
-        key={c.id}
-        type="button"
-        onClick={() => {
-          setSelected(c.id)
-          setSearch("")
-        }}
-        className={cn(
-          "touch-manipulation select-none text-sm font-semibold transition-colors",
-          variant === "chip"
-            ? "shrink-0 rounded-full px-4 py-2.5"
-            : "flex w-full items-center justify-between rounded-2xl px-4 py-3 text-left",
-          c.id === current?.id && !q
-            ? "bg-red-600 text-white shadow-md shadow-red-600/25"
-            : variant === "chip"
-              ? "bg-white/80 text-neutral-700 ring-1 ring-black/10"
-              : "text-neutral-700 hover:bg-white"
-        )}
-      >
-        {c.name}
-        <span className={cn("opacity-70", variant === "chip" && "ml-1.5")}>{countIn(c.id)}</span>
-      </button>
-    ))
-
-  const addCategoryButton = (variant: "chip" | "rail") =>
-    isBoss && (
-      <button
-        type="button"
-        onClick={() => setDialog({ kind: "category", category: null })}
-        className={cn(
-          "flex touch-manipulation select-none items-center gap-1.5 border border-dashed border-neutral-300 text-sm font-medium text-neutral-500",
-          variant === "chip" ? "shrink-0 rounded-full px-4 py-2.5" : "w-full rounded-2xl px-4 py-3"
-        )}
-      >
-        <Plus className="size-4" />
-        {t("menu.addCategory")}
-      </button>
+  const renderRow = (i: MenuItem) => {
+    const recipe = recipeInfo(i)
+    return (
+      <li key={i.id}>
+        <Surface className={cn("flex items-center gap-3 px-4 py-3", !i.active && "opacity-60")}>
+          <button
+            type="button"
+            disabled={!isBoss}
+            onClick={() => setDialog({ kind: "dish", id: i.id })}
+            className="min-w-0 flex-1 touch-manipulation select-none text-left"
+          >
+            <div className="flex items-center gap-2">
+              <span
+                className={cn(
+                  "truncate font-semibold",
+                  i.soldOut && "text-neutral-400 line-through"
+                )}
+              >
+                {i.name}
+              </span>
+              {!i.active && (
+                <span className="shrink-0 rounded-full bg-neutral-200 px-2 py-0.5 text-[10px] font-semibold text-neutral-700">
+                  {t("menu.hidden")}
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 truncate text-sm text-neutral-500">
+              {q && categoryName.get(i.categoryId) ? `${categoryName.get(i.categoryId)} · ` : ""}
+              {priceText(i)}
+            </div>
+            {recipe && (
+              <div className="mt-1 flex items-center gap-1.5 text-xs">
+                <span className={cn("size-1.5 shrink-0 rounded-full", DOT[recipe.tone])} />
+                <span className="truncate text-neutral-500">{recipe.text}</span>
+              </div>
+            )}
+          </button>
+          <Switch
+            checked={!i.soldOut}
+            disabled={toggle.isPending}
+            label={i.soldOut ? t("menu.markAvailable") : t("menu.markSoldOut")}
+            onChange={() => toggle.mutate(i)}
+          />
+        </Surface>
+      </li>
     )
+  }
+
+  const gridClass = "grid grid-cols-1 gap-2 lg:grid-cols-2 2xl:grid-cols-3"
+
+  const categoryButtons = categories.map((c) => (
+    <Chip
+      key={c.id}
+      active={c.id === current?.id && !q}
+      onClick={() => {
+        setSelected(c.id)
+        setSearch("")
+      }}
+    >
+      {c.name}
+      <span className="opacity-60">{countIn(c.id)}</span>
+    </Chip>
+  ))
 
   return (
-    <div className="w-full space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">{t("nav.menu")}</h1>
-          {query.isSuccess && (
-            <p className="text-sm text-neutral-500">{t("menu.countLabel", { n: totalActive })}</p>
-          )}
-        </div>
-        <div className="flex w-full items-center gap-2 md:w-auto">
-          <div className="relative min-w-0 flex-1 md:w-72 md:flex-none">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-400" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("menu.search")}
-              className="h-11 rounded-full bg-white/80 pl-9"
-            />
-          </div>
-          {isBoss && (
+    <div className="w-full space-y-4">
+      <PageHeader
+        title={t("nav.menu")}
+        subtitle={query.isSuccess ? t("menu.countLabel", { n: totalActive }) : undefined}
+        actions={
+          isBoss && (
             <Button
-              className="h-11 shrink-0 rounded-full bg-red-600 px-5 text-white shadow-md shadow-red-600/25 hover:bg-red-700"
+              className="h-10 rounded-full bg-red-600 px-3.5 text-white hover:bg-red-700 sm:px-5"
+              aria-label={t("menu.addItem")}
               disabled={!current}
               onClick={() => setDialog({ kind: "item", item: null })}
             >
               <Plus className="size-4" />
-              {t("menu.addItem")}
+              <span className="hidden sm:inline">{t("menu.addItem")}</span>
             </Button>
-          )}
-        </div>
-      </div>
+          )
+        }
+      />
+
+      <SearchField value={search} onChange={setSearch} placeholder={t("menu.search")} />
 
       {actionError && <p className="text-sm text-red-600">{actionError}</p>}
       {query.isPending && <p className="text-neutral-500">…</p>}
@@ -357,28 +265,64 @@ export default function MenuPage() {
       )}
 
       {query.isSuccess && (
-        <div className="xl:grid xl:grid-cols-[14rem_minmax(0,1fr)] xl:gap-8">
+        <div className="xl:grid xl:grid-cols-[13rem_minmax(0,1fr)] xl:gap-8">
           <aside className="hidden xl:block">
             <div className="sticky top-8 space-y-1">
-              {categoryButtons("rail")}
-              {addCategoryButton("rail")}
+              {categories.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    setSelected(c.id)
+                    setSearch("")
+                  }}
+                  className={cn(
+                    "flex w-full items-center justify-between rounded-xl px-4 py-2.5 text-left text-sm font-medium transition-colors",
+                    c.id === current?.id && !q
+                      ? "bg-neutral-900 text-white"
+                      : "text-neutral-600 hover:bg-white"
+                  )}
+                >
+                  {c.name}
+                  <span className="opacity-60">{countIn(c.id)}</span>
+                </button>
+              ))}
+              {isBoss && (
+                <button
+                  type="button"
+                  onClick={() => setDialog({ kind: "category", category: null })}
+                  className="flex w-full items-center gap-1.5 rounded-xl border border-dashed border-neutral-300 px-4 py-2.5 text-sm font-medium text-neutral-500"
+                >
+                  <Plus className="size-4" />
+                  {t("menu.addCategory")}
+                </button>
+              )}
             </div>
           </aside>
 
           <div className="min-w-0 space-y-4">
-            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 xl:hidden">
-              {categoryButtons("chip")}
-              {addCategoryButton("chip")}
+            <div className="sticky top-0 z-10 -mx-4 bg-[#fdf8f1]/90 px-4 py-1 backdrop-blur md:mx-0 md:px-0 xl:hidden">
+              <ChipRow>
+                {categoryButtons}
+                {isBoss && (
+                  <button
+                    type="button"
+                    onClick={() => setDialog({ kind: "category", category: null })}
+                    className="flex shrink-0 items-center gap-1 rounded-full border border-dashed border-neutral-300 px-3.5 py-2 text-sm font-medium text-neutral-500"
+                  >
+                    <Plus className="size-4" />
+                    {t("menu.addCategory")}
+                  </button>
+                )}
+              </ChipRow>
             </div>
 
-            {categories.length === 0 && (
-              <p className="text-neutral-500">{t("menu.noCategories")}</p>
-            )}
+            {categories.length === 0 && <EmptyState>{t("menu.noCategories")}</EmptyState>}
 
             {(current || q) && (
               <section className="space-y-3">
                 <div className="flex items-center gap-2 px-1">
-                  <h2 className="text-lg font-semibold">{q ? t("menu.search") : current?.name}</h2>
+                  <h2 className="text-base font-semibold">{q ? t("menu.search") : current?.name}</h2>
                   {isBoss && current && !q && (
                     <button
                       type="button"
@@ -392,23 +336,99 @@ export default function MenuPage() {
                 </div>
 
                 {shown.length === 0 && hidden.length === 0 && (
-                  <p className="px-1 text-neutral-500">{t("menu.empty")}</p>
+                  <EmptyState>{t("menu.empty")}</EmptyState>
                 )}
 
-                <ul className={gridClass}>{shown.map(renderCard)}</ul>
+                <ul className={gridClass}>{shown.map(renderRow)}</ul>
 
                 {hidden.length > 0 && (
                   <>
                     <h3 className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
                       {t("menu.hidden")} ({hidden.length})
                     </h3>
-                    <ul className={gridClass}>{hidden.map(renderCard)}</ul>
+                    <ul className={gridClass}>{hidden.map(renderRow)}</ul>
                   </>
                 )}
               </section>
             )}
           </div>
         </div>
+      )}
+
+      {dishItem && (
+        <Dialog open onOpenChange={(open) => !open && close()}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>{dishItem.name}</DialogTitle>
+              <p className="text-sm text-neutral-500">{categoryName.get(dishItem.categoryId)}</p>
+            </DialogHeader>
+            <div className="space-y-4 pb-6">
+              <Surface className="divide-y divide-black/5">
+                {(portionsByItem.get(dishItem.id) ?? []).length > 0 ? (
+                  (portionsByItem.get(dishItem.id) ?? []).map((p) => (
+                    <div key={p.id} className="flex justify-between px-4 py-2.5 text-sm">
+                      <span className="text-neutral-500">{p.name}</span>
+                      <span className="font-semibold tabular-nums">{formatRs(p.priceCents)}</span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="px-4 py-3 text-lg font-semibold tabular-nums">
+                    {formatRs(dishItem.priceCents)}
+                  </div>
+                )}
+              </Surface>
+
+              <Surface className="flex items-center justify-between px-4 py-3">
+                <span className="text-sm font-medium">
+                  {dishItem.soldOut ? t("menu.soldOut") : t("menu.inStock")}
+                </span>
+                <Switch
+                  checked={!dishItem.soldOut}
+                  disabled={toggle.isPending}
+                  label={dishItem.soldOut ? t("menu.markAvailable") : t("menu.markSoldOut")}
+                  onChange={() => toggle.mutate(dishItem)}
+                />
+              </Surface>
+
+              {(() => {
+                const info = recipeInfo(dishItem)
+                return (
+                  info && (
+                    <div className={cn("flex items-center gap-2 rounded-2xl px-4 py-3 text-sm", TONE[info.tone])}>
+                      <CookingPot className="size-4 shrink-0" />
+                      {info.text}
+                    </div>
+                  )
+                )
+              })()}
+
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="outline"
+                  className="h-11 rounded-full"
+                  onClick={() => setDialog({ kind: "item", item: dishItem })}
+                >
+                  <Pencil className="size-4" />
+                  {t("menu.editDish")}
+                </Button>
+                <Button
+                  className="h-11 rounded-full bg-red-600 text-white hover:bg-red-700"
+                  onClick={() => setDialog({ kind: "recipe", item: dishItem })}
+                >
+                  <CookingPot className="size-4" />
+                  {t("recipe.edit")}
+                </Button>
+              </div>
+
+              <TestSale
+                key={dishItem.id}
+                token={token}
+                item={dishItem}
+                portions={portionsByItem.get(dishItem.id) ?? []}
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
 
       {dialog?.kind === "item" && current && (

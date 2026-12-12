@@ -93,10 +93,12 @@ export type StaffMember = {
 export class ApiError extends Error {
   code: string
   status: number
-  constructor(code: string, status: number) {
+  data: unknown
+  constructor(code: string, status: number, data?: unknown) {
     super(code)
     this.code = code
     this.status = status
+    this.data = data
   }
 }
 
@@ -120,9 +122,10 @@ async function authed<T>(
   }
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
-    throw new ApiError(
+        throw new ApiError(
       typeof data.error === "string" ? data.error : "generic",
-      res.status
+      res.status,
+      data
     )
   }
   return data as T
@@ -529,3 +532,34 @@ export const saveRecipe = (
     lines: { stockItemId: string; qty: number }[]
   }[]
 ) => authed<{ ok: true }>(token, `/api/recipes/items/${itemId}`, { scopes })
+
+
+
+
+
+// ---------- Sale engine ----------
+
+export type TestSaleResult = {
+  status: "ok"
+  deductions: {
+    stockItemId: string
+    name: string
+    unit: StockUnit
+    qty: number
+    valueCents: number
+  }[]
+  costCents: number
+}
+
+export const testSale = (
+  token: string,
+  input: { key: string; itemId: string; portionId: string | null; qty: number }
+) => authed<TestSaleResult>(token, "/api/recipes/test-sale", input)
+
+export const undoTestSale = (token: string, key: string) =>
+  authed<{ ok: true }>(token, "/api/recipes/test-sale/undo", { key })
+
+export type PausedDish = { itemId: string; name: string; missing: string[] }
+
+export const getPausedDishes = (token: string) =>
+  authed<PausedDish[]>(token, "/api/recipes/paused")
