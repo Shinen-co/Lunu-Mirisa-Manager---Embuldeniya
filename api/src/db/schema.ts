@@ -272,3 +272,36 @@ export const recipeLines = sqliteTable("recipe_lines", {
     .references(() => stockItems.id),
   qty: integer("qty").notNull(), // base units (g, ml, pcs) per one portion
 })
+
+
+
+
+
+// A floor (or area) of the restaurant: a picture with tables placed on it
+export const floors = sqliteTable("floors", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  name: text("name").notNull(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  // A file in the web "public" folder. Empty means the default floor-plan.png
+  backgroundFile: text("background_file"),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+})
+
+export const diningTables = sqliteTable("dining_tables", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  floorId: text("floor_id")
+    .notNull()
+    .references(() => floors.id),
+  name: text("name").notNull(), // what staff see, e.g. "5"
+  seats: integer("seats").notNull().default(4),
+  x: integer("x").notNull().default(500), // 0-1000 across the picture, left to right
+  y: integer("y").notNull().default(500), // 0-1000 down the picture, top to bottom
+  shape: text("shape", { enum: ["round", "square", "wide"] })
+    .notNull()
+    .default("round"),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+})

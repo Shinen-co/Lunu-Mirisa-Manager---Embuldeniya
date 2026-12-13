@@ -47,3 +47,11 @@ export function recipeErrorText(t: TFunction, err: unknown): string {
   const code = err instanceof ApiError ? err.code : "generic"
   return t(`recipe.errors.${code}`, { defaultValue: t("recipe.errors.generic") })
 }
+
+
+
+
+export function floorErrorText(t: TFunction, err: unknown): string {
+  const code = err instanceof ApiError ? err.code : "generic"
+  return t(`floorPlan.errors.${code}`, { defaultValue: t("floorPlan.errors.generic") })
+}

@@ -563,3 +563,72 @@ export type PausedDish = { itemId: string; name: string; missing: string[] }
 
 export const getPausedDishes = (token: string) =>
   authed<PausedDish[]>(token, "/api/recipes/paused")
+
+
+
+
+// ---------- Floor plan ----------
+
+export type Floor = {
+  id: string
+  name: string
+  sortOrder: number
+  backgroundFile: string | null
+  active: boolean
+}
+
+export type TableShape = "round" | "square" | "wide"
+export type TableState = "free" | "occupied" | "bill" | "reserved"
+
+export type DiningTable = {
+  id: string
+  floorId: string
+  name: string
+  seats: number
+  x: number // 0-1000 across the picture
+  y: number // 0-1000 down the picture
+  shape: TableShape
+  active: boolean
+  state: TableState
+}
+
+export type FloorPlan = { floors: Floor[]; tables: DiningTable[] }
+
+export const getFloorPlan = (token: string) => authed<FloorPlan>(token, "/api/floor")
+
+export const createFloor = (
+  token: string,
+  input: { name: string; backgroundFile?: string | null }
+) => authed<{ id: string }>(token, "/api/floor/floors", input)
+
+export const updateFloor = (
+  token: string,
+  id: string,
+  input: { name?: string; backgroundFile?: string | null; active?: boolean }
+) => authed<{ ok: true }>(token, `/api/floor/floors/${id}/update`, input)
+
+export const createTable = (
+  token: string,
+  input: {
+    floorId: string
+    name?: string
+    seats?: number
+    x?: number
+    y?: number
+    shape?: TableShape
+  }
+) => authed<{ id: string; name: string }>(token, "/api/floor/tables", input)
+
+export const updateTable = (
+  token: string,
+  id: string,
+  input: {
+    name?: string
+    seats?: number
+    floorId?: string
+    x?: number
+    y?: number
+    shape?: TableShape
+    active?: boolean
+  }
+) => authed<{ ok: true }>(token, `/api/floor/tables/${id}/update`, input)

@@ -12,9 +12,11 @@ import { roleHome, type Role } from "@/lib/roles"
 import type { ReactElement } from "react"
 import ComingSoon from "@/pages/ComingSoon"
 import AuditPage from "@/pages/AuditPage"
+import FloorPlanPage from "@/pages/FloorPlanPage"
 import MenuPage from "@/pages/MenuPage"
 import RestockPage from "@/pages/RestockPage"
 import StockPage from "@/pages/StockPage"
+import TablesPage from "@/pages/TablesPage"
 import WastagePage from "@/pages/WastagePage"
 import SettingsHubPage from "@/pages/SettingsHubPage"
 import StaffPage from "@/pages/StaffPage"
@@ -23,7 +25,8 @@ import StaffPage from "@/pages/StaffPage"
 const PAGES: Record<string, () => ReactElement> = {
   settings: SettingsHubPage,
   audit: AuditPage,
-    menu: MenuPage,
+      menu: MenuPage,
+  tables: TablesPage,
    stock: StockPage,
     restock: RestockPage,
   wastage: WastagePage,
@@ -31,7 +34,8 @@ const PAGES: Record<string, () => ReactElement> = {
 
 // Built pages that live inside Settings
 const SETTINGS_COMPONENTS: Record<string, () => ReactElement> = {
-  accounts: StaffPage,
+    accounts: StaffPage,
+  floorPlan: FloorPlanPage,
 }
 
 type RouterContext = { role: Role }

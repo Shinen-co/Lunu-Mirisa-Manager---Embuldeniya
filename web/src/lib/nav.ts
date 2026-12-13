@@ -6,7 +6,8 @@ import {
   ClipboardList,
   CookingPot,
   Coins,
-  KeyRound,
+    KeyRound,
+  Layers,
   LayoutDashboard,
   LayoutGrid,
   Phone,
@@ -105,7 +106,8 @@ export type SettingsPage = {
 }
 
 export const SETTINGS_PAGES: SettingsPage[] = [
-  { key: "accounts", path: "/settings/accounts", icon: KeyRound, roles: ["owner", "manager"] },
+    { key: "accounts", path: "/settings/accounts", icon: KeyRound, roles: ["owner", "manager"] },
+  { key: "floorPlan", path: "/settings/floor-plan", icon: Layers, roles: ["owner", "manager"] },
 ]
 
 export function canOpen(role: Role, path: string): boolean {

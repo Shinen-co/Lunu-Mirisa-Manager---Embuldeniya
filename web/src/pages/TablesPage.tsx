@@ -1,0 +1,212 @@
+import { useEffect, useMemo, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
+import { Link } from "@tanstack/react-router"
+import { Maximize2, Pencil, Users, X } from "lucide-react"
+import { useTranslation } from "react-i18next"
+import { FloorMap } from "@/components/tables/FloorMap"
+import { stateDot } from "@/components/tables/table-style"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui-kit/dialog"
+import { Chip, ChipRow, EmptyState, PageHeader } from "@/components/ui-kit/page"
+import { ApiError, getFloorPlan, type DiningTable } from "@/lib/api"
+import { useAuth } from "@/lib/auth-context"
+import { useIsPhone } from "@/lib/use-phone"
+import { cn } from "@/lib/utils"
+
+export default function TablesPage() {
+  const { t } = useTranslation()
+  const { session, logout } = useAuth()
+  const token = session.token
+  const isBoss = session.user.role === "owner" || session.user.role === "manager"
+  const phone = useIsPhone()
+  const [floorId, setFloorId] = useState<string | null>(null)
+  const [viewPick, setViewPick] = useState<"map" | "list" | null>(null)
+  const [maximized, setMaximized] = useState(false)
+  const [picked, setPicked] = useState<DiningTable | null>(null)
+
+  const query = useQuery({ queryKey: ["floor"], queryFn: () => getFloorPlan(token) })
+
+  useEffect(() => {
+    if (query.error instanceof ApiError && query.error.status === 401) logout()
+  }, [query.error, logout])
+
+  const floors = useMemo(() => (query.data?.floors ?? []).filter((f) => f.active), [query.data])
+  const current = floors.find((f) => f.id === floorId) ?? floors[0]
+  const tables = useMemo(
+    () => (query.data?.tables ?? []).filter((x) => x.active && x.floorId === current?.id),
+    [query.data, current]
+  )
+  const countOn = (id: string) =>
+    (query.data?.tables ?? []).filter((x) => x.active && x.floorId === id).length
+  const view = viewPick ?? (phone ? "list" : "map")
+
+  // Esc closes the full-screen map
+  useEffect(() => {
+    if (!maximized) return
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && leave()
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maximized])
+
+  function enter() {
+    setMaximized(true)
+    document.documentElement.requestFullscreen?.()?.catch(() => undefined)
+  }
+  function leave() {
+    setMaximized(false)
+    if (document.fullscreenElement) document.exitFullscreen()?.catch(() => undefined)
+  }
+
+  const floorChips = (
+    <ChipRow>
+      {floors.map((f) => (
+        <Chip key={f.id} active={f.id === current?.id} onClick={() => setFloorId(f.id)}>
+          {f.name}
+          <span className="opacity-60">{countOn(f.id)}</span>
+        </Chip>
+      ))}
+    </ChipRow>
+  )
+
+  const map = current && (
+    <FloorMap
+      key={current.id}
+      floor={current}
+      tables={tables}
+      mode="view"
+      onTap={setPicked}
+      reservedHeight={maximized ? "6rem" : "17rem"}
+    />
+  )
+
+  return (
+    <div className="w-full space-y-4">
+      <PageHeader
+        title={t("nav.tables")}
+        subtitle={query.isSuccess ? t("tables.count", { n: tables.length }) : undefined}
+        actions={
+          isBoss && (
+            <Button asChild variant="outline" className="h-10 rounded-full px-3.5 sm:px-4">
+              <Link to="/settings/floor-plan">
+                <Pencil className="size-4" />
+                <span className="hidden sm:inline">{t("tables.editPlan")}</span>
+              </Link>
+            </Button>
+          )
+        }
+      />
+
+      {query.isPending && <p className="text-neutral-500">…</p>}
+      {query.isError && (
+        <div className="space-y-3">
+          <p className="text-sm text-red-600">
+            {t("floorPlan.errors.generic")} ({query.error.message})
+          </p>
+          <Button variant="outline" onClick={() => query.refetch()}>
+            {t("login.retry")}
+          </Button>
+        </div>
+      )}
+
+      {query.isSuccess && floors.length === 0 && (
+        <EmptyState>{isBoss ? t("tables.emptyBoss") : t("tables.empty")}</EmptyState>
+      )}
+
+      {query.isSuccess && current && !maximized && (
+        <>
+          {floors.length > 1 && floorChips}
+
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex rounded-full bg-neutral-100 p-1">
+              {(["map", "list"] as const).map((v) => (
+                <button
+                  key={v}
+                  type="button"
+                  onClick={() => setViewPick(v)}
+                  className={cn(
+                    "touch-manipulation rounded-full px-4 py-1.5 text-sm font-medium",
+                    view === v ? "bg-white shadow-sm" : "text-neutral-500"
+                  )}
+                >
+                  {t(`tables.${v}`)}
+                </button>
+              ))}
+            </div>
+            <Button variant="outline" className="h-10 rounded-full px-4" onClick={enter}>
+              <Maximize2 className="size-4" />
+              {t("tables.full")}
+            </Button>
+          </div>
+
+          {tables.length === 0 && <EmptyState>{t("tables.empty")}</EmptyState>}
+
+          {view === "map" && tables.length > 0 && map}
+
+          {view === "list" && tables.length > 0 && (
+            <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8">
+              {tables.map((tb) => (
+                <button
+                  key={tb.id}
+                  type="button"
+                  onClick={() => setPicked(tb)}
+                  className="flex touch-manipulation flex-col items-center gap-1 rounded-2xl border border-black/[0.06] bg-white py-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
+                >
+                  <span className="text-2xl font-semibold">{tb.name}</span>
+                  <span className="flex items-center gap-1 text-xs text-neutral-500">
+                    <Users className="size-3" />
+                    {tb.seats}
+                  </span>
+                  <span className={cn("size-2 rounded-full", stateDot[tb.state])} />
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {maximized && current && (
+        <div className="fixed inset-0 z-[45] flex flex-col bg-neutral-950">
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
+            <div className="min-w-0 flex-1">{floors.length > 1 && floorChips}</div>
+            <Button
+              variant="secondary"
+              className="h-10 shrink-0 rounded-full px-4"
+              onClick={leave}
+            >
+              <X className="size-4" />
+              {t("tables.closeFull")}
+            </Button>
+          </div>
+          <div className="flex min-h-0 flex-1 items-center justify-center px-3 pb-3">{map}</div>
+        </div>
+      )}
+
+      {picked && (
+        <Dialog open onOpenChange={(open) => !open && setPicked(null)}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>{t("tables.tableTitle", { name: picked.name })}</DialogTitle>
+              <p className="text-sm text-neutral-500">
+                {t("tables.seats", { n: picked.seats })} ·{" "}
+                {floors.find((f) => f.id === picked.floorId)?.name}
+              </p>
+            </DialogHeader>
+            <div className="space-y-3 pb-6">
+              <div className="flex items-center gap-2 rounded-2xl bg-neutral-50 px-4 py-3 text-sm font-medium">
+                <span className={cn("size-2.5 rounded-full", stateDot[picked.state])} />
+                {t(`tables.state.${picked.state}`)}
+              </div>
+              <p className="text-sm text-neutral-500">{t("tables.orderSoon")}</p>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
+    </div>
+  )
+}

@@ -7,7 +7,9 @@ import { loginAttempts, staff } from "./db/schema"
 import { verifyPin } from "./lib/pin"
 import { PIN_LENGTH } from "./lib/roles"
 import { auditRoutes } from "./routes/audit"
+import { floorRoutes } from "./routes/floor"
 import { menuRoutes } from "./routes/menu"
+
 import { recipeRoutes } from "./routes/recipes"
 import { restockRoutes } from "./routes/restock"
 import { stockRoutes } from "./routes/stock"
@@ -49,6 +51,9 @@ app.route("/api/audit", auditRoutes)
 
 // Menu (everyone reads; owner and manager edit; cashier can mark sold out)
 app.route("/api/menu", menuRoutes)
+
+// Floors and tables (everyone on the floor reads; owner and manager edit)
+app.route("/api/floor", floorRoutes)
 
 // Stock ledger (owner and manager)
 app.route("/api/stock", stockRoutes)

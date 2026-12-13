@@ -43,6 +43,7 @@
     "menu": "Menu",
         "stock": "Stock",
     "restock": "Restock",
+        "floorPlan": "Floor plan",
     "wastage": "Wastage",
     "money": "Money",
     "expenses": "Expenses and bills",
@@ -57,7 +58,63 @@
     "permissions": "Permissions and backups"
   },
   "app": { "logout": "Log out", "more": "More", "soon": "Coming soon" },
-                "recipe": {
+                  "tables": {
+    "full": "Full screen",
+    "closeFull": "Close",
+    "map": "Map",
+    "list": "List",
+    "count": "{{n}} tables",
+    "empty": "No tables yet.",
+    "emptyBoss": "No tables yet. Set up your floor plan first.",
+    "editPlan": "Edit floor plan",
+    "tableTitle": "Table {{name}}",
+    "seats": "{{n}} seats",
+    "pictureMissing": "Picture not found. Put it in web/public as {{file}}.",
+    "state": {
+      "free": "Free",
+      "occupied": "Occupied",
+      "bill": "Bill requested",
+      "reserved": "Reserved"
+    },
+    "orderSoon": "Taking an order from here arrives with the order screen."
+  },
+  "floorPlan": {
+    "hint": "Drag a table to move it. Tap a table to change it.",
+    "addTable": "Add table",
+    "addFloor": "Floor",
+    "newFloor": "New floor",
+    "editFloor": "Floor settings",
+    "floorName": "Floor name",
+    "picture": "Picture file (optional)",
+    "pictureHint": "A picture saved in web/public. Leave empty to use floor-plan.png.",
+    "tableName": "Table name or number",
+    "seats": "Seats",
+    "shape": "Shape",
+    "shapes": { "round": "Round", "square": "Square", "wide": "Wide" },
+    "floor": "Floor",
+    "hideTable": "Hide table",
+    "showTable": "Show table",
+    "hideFloor": "Hide floor",
+    "showFloor": "Show floor",
+    "hiddenTables": "Hidden tables",
+    "tablesOn": "Tables on this floor",
+    "none": "No tables on this floor yet.",
+    "errors": {
+      "bad_name": "Enter a name (short is best).",
+      "name_taken": "Another active table or floor has this name.",
+      "bad_seats": "Seats must be between 1 and 40.",
+      "bad_position": "That position is outside the picture.",
+      "bad_floor": "Choose a valid floor.",
+      "bad_picture": "Use a plain file name like floor-2.png.",
+      "bad_shape": "Choose a shape.",
+      "floor_has_tables": "Move or hide this floor's tables first.",
+      "not_found": "That no longer exists.",
+      "forbidden": "You are not allowed to change this.",
+      "unauthorized": "Your session ended. Please log in again.",
+      "generic": "Something went wrong. Please try again."
+    }
+  },
+  "recipe": {
     "edit": "Ingredients",
     "none": "No ingredients yet",
     "summary": "Cost {{cost}} · Profit {{pct}}%",
@@ -401,6 +458,10 @@
     "wastage_cancel": "{{actor}} deleted a wastage entry for {{target}}",
         "recipe_update": "{{actor}} changed the ingredients of {{target}}",
             "recipe_test_sale": "{{actor}} ran a test sale of {{target}}",
+                "floor_create": "{{actor}} added the floor {{target}}",
+    "floor_update": "{{actor}} changed the floor {{target}}",
+    "table_create": "{{actor}} added table {{target}}",
+    "table_update": "{{actor}} changed table {{target}}",
     "menu_category_create": "{{actor}} created the category {{target}}",
     "menu_category_update": "{{actor}} changed the category {{target}}",
     "menu_item_create": "{{actor}} added the item {{target}}",
@@ -415,7 +476,8 @@
     "staff_unlock": "{{actor}} unlocked {{target}}"
   },
   "settings": {
-    "accountsHint": "Add staff, set PINs, unlock and deactivate accounts"
+        "accountsHint": "Add staff, set PINs, unlock and deactivate accounts",
+    "floorPlanHint": "Place your tables on the restaurant picture"
   },
   "staff": {
     "add": "Add staff",
