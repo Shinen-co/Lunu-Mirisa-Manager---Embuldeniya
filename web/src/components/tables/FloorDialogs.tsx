@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { Minus, Plus } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -15,15 +14,13 @@ import {
 import { Chip } from "@/components/ui-kit/page"
 import {
   createFloor,
+  deleteTable,
   updateFloor,
   updateTable,
   type DiningTable,
   type Floor,
-  type TableShape,
 } from "@/lib/api"
 import { floorErrorText } from "@/lib/error-text"
-
-const SHAPES: TableShape[] = ["round", "square", "wide"]
 
 // ---------- Change a table ----------
 
@@ -41,9 +38,8 @@ export function TableDialog({
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [name, setName] = useState(table.name)
-  const [seats, setSeats] = useState(table.seats)
-  const [shape, setShape] = useState<TableShape>(table.shape)
   const [floorId, setFloorId] = useState(table.floorId)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [error, setError] = useState("")
 
   const done = async () => {
@@ -55,8 +51,6 @@ export function TableDialog({
     mutationFn: async () => {
       const patch: Parameters<typeof updateTable>[2] = {}
       if (name.trim() !== table.name) patch.name = name.trim()
-      if (seats !== table.seats) patch.seats = seats
-      if (shape !== table.shape) patch.shape = shape
       if (floorId !== table.floorId) patch.floorId = floorId
       if (Object.keys(patch).length > 0) await updateTable(token, table.id, patch)
     },
@@ -68,6 +62,12 @@ export function TableDialog({
     mutationFn: async () => {
       await updateTable(token, table.id, { active: !table.active })
     },
+    onSuccess: done,
+    onError: (err) => setError(floorErrorText(t, err)),
+  })
+
+  const remove = useMutation({
+    mutationFn: () => deleteTable(token, table.id),
     onSuccess: done,
     onError: (err) => setError(floorErrorText(t, err)),
   })
@@ -96,44 +96,6 @@ export function TableDialog({
             />
           </div>
 
-          <div className="space-y-2">
-            <Label>{t("floorPlan.seats")}</Label>
-            <div className="flex items-center gap-3">
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="size-11 rounded-full"
-                disabled={seats <= 1}
-                onClick={() => setSeats(seats - 1)}
-              >
-                <Minus className="size-4" />
-              </Button>
-              <span className="w-10 text-center text-2xl font-semibold tabular-nums">{seats}</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="size-11 rounded-full"
-                disabled={seats >= 40}
-                onClick={() => setSeats(seats + 1)}
-              >
-                <Plus className="size-4" />
-              </Button>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label>{t("floorPlan.shape")}</Label>
-            <div className="flex flex-wrap gap-2">
-              {SHAPES.map((s) => (
-                <Chip key={s} active={shape === s} onClick={() => setShape(s)}>
-                  {t(`floorPlan.shapes.${s}`)}
-                </Chip>
-              ))}
-            </div>
-          </div>
-
           {floors.length > 1 && (
             <div className="space-y-2">
               <Label>{t("floorPlan.floor")}</Label>
@@ -149,22 +111,57 @@ export function TableDialog({
 
           {error && <p className="text-sm text-red-600">{error}</p>}
 
-          <DialogFooter>
-            <Button type="submit" disabled={name.trim().length === 0 || save.isPending}>
-              {t("staff.save")}
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={toggle.isPending}
-              onClick={() => {
-                setError("")
-                toggle.mutate()
-              }}
-            >
-              {table.active ? t("floorPlan.hideTable") : t("floorPlan.showTable")}
-            </Button>
-          </DialogFooter>
+          {confirmDelete ? (
+            <div className="space-y-3 rounded-2xl bg-red-50 p-4">
+              <p className="text-sm text-red-700">
+                {t("floorPlan.deleteText", {
+                  defaultValue:
+                    "Delete this table? It disappears from the plan and its number is free again. Past orders stay in your history.",
+                })}
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  className="bg-red-600 text-white hover:bg-red-700"
+                  disabled={remove.isPending}
+                  onClick={() => {
+                    setError("")
+                    remove.mutate()
+                  }}
+                >
+                  {t("floorPlan.deleteGo", { defaultValue: "Yes, delete" })}
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setConfirmDelete(false)}>
+                  {t("floorPlan.cancel", { defaultValue: "Cancel" })}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <DialogFooter>
+              <Button type="submit" disabled={name.trim().length === 0 || save.isPending}>
+                {t("staff.save")}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={toggle.isPending}
+                onClick={() => {
+                  setError("")
+                  toggle.mutate()
+                }}
+              >
+                {table.active ? t("floorPlan.hideTable") : t("floorPlan.showTable")}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="text-red-600"
+                onClick={() => setConfirmDelete(true)}
+              >
+                {t("floorPlan.deleteTable", { defaultValue: "Delete table" })}
+              </Button>
+            </DialogFooter>
+          )}
         </form>
       </DialogContent>
     </Dialog>
@@ -240,7 +237,7 @@ export function FloorDialog({
               id="floor-picture"
               value={picture}
               maxLength={80}
-              placeholder="floor-plan.png"
+              placeholder="floor-plan.webp"
               autoComplete="off"
               onChange={(e) => setPicture(e.target.value)}
             />

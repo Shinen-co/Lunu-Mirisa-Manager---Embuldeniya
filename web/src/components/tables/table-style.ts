@@ -1,7 +1,7 @@
-import type { TableState } from "@/lib/api"
+import type { DiningTable, Floor, TableState } from "@/lib/api"
 
 // The ONE place that decides how a table looks on the map.
-// free = white, occupied = red, reserved = yellow. "bill" reuses the red icon with an amber ring.
+// free = white marble, occupied = red, reserved = yellow. "bill" reuses red with an amber glow.
 export const tableIcon: Record<TableState, string> = {
   free: "table-free.webp",
   occupied: "table-occupied.webp",
@@ -11,20 +11,29 @@ export const tableIcon: Record<TableState, string> = {
 
 // Text colour on top of each picture
 export const tableText: Record<TableState, string> = {
-  free: "text-neutral-900",
-  occupied: "text-white",
-  bill: "text-white",
-  reserved: "text-neutral-900",
+  free: "#2b1d0e",
+  occupied: "#ffffff",
+  bill: "#ffffff",
+  reserved: "#2b1d0e",
 }
 
-export function tableLook(state: TableState, selected: boolean): string {
-  const fill = {
-    free: "bg-white/95 text-neutral-900",
-    occupied: "bg-red-500 text-white",
-    bill: "bg-amber-400 text-neutral-900",
-    reserved: "bg-yellow-400 text-neutral-900",
-  }[state]
-  return `${fill} ${selected ? "ring-4 ring-red-500" : "ring-2 ring-white/80"} shadow-lg`
+// The cropped pictures are 1104 x 1012
+export const TABLE_RATIO = 1104 / 1012
+
+// Table width as % of the floor picture (chairs included). More seats = bigger.
+// 2 seats ~9.5%, 4 seats ~11%, 6 seats ~12.5%
+// Every table is the same size, whatever the seat count. Change this one number to resize all.
+export const TABLE_SIZE_PCT = 12
+
+export function tableSizePct(_table: Pick<DiningTable, "seats" | "shape">): number {
+  return TABLE_SIZE_PCT
+}
+
+// The fast WebP of a floor picture, plus its tiny blurry preview
+export function floorPictures(floor: Pick<Floor, "backgroundFile">) {
+  const raw = floor.backgroundFile ?? "floor-plan.webp"
+  const file = raw === "floor-plan.png" ? "floor-plan.webp" : raw
+  return { file, tiny: file.replace(/\.\w+$/, "-tiny.webp") }
 }
 
 // The small coloured dot used in the list view

@@ -56,6 +56,20 @@ async function tableNameTaken(db: Db, name: string, exceptId?: string) {
   return rows.some((r) => r.id !== exceptId && r.name.toLowerCase() === wanted)
 }
 
+// First empty spot on a floor, filling rows left to right (a table is about 130 wide x 230 tall in 0-1000 units)
+async function freeSpot(db: Db, floorId: string) {
+  const here = await db
+    .select({ x: diningTables.x, y: diningTables.y })
+    .from(diningTables)
+    .where(and(eq(diningTables.floorId, floorId), eq(diningTables.active, true)))
+  for (let k = 0; k < 18; k++) {
+    const x = 120 + (k % 6) * 150
+    const y = 200 + Math.floor(k / 6) * 250
+    if (!here.some((t) => Math.abs(t.x - x) < 140 && Math.abs(t.y - y) < 200)) return { x, y }
+  }
+  return { x: 500, y: 500 }
+}
+
 // ---------- Read ----------
 
 // Floors and tables. Owner and manager also see hidden ones.
@@ -221,8 +235,11 @@ floorRoutes.post("/tables", requireRole(BOSS), async (c) => {
   if (!name) return c.json({ error: "bad_name" }, 400)
 
   const seats = body.seats === undefined ? 4 : seatsOf(body.seats)
-  const x = body.x === undefined ? 500 : coord(body.x)
-  const y = body.y === undefined ? 500 : coord(body.y)
+  // No position given: use the first free spot, so new tables never pile up in the middle
+  const spot =
+    body.x === undefined && body.y === undefined ? await freeSpot(db, floor.id) : null
+  const x = spot ? spot.x : body.x === undefined ? 500 : coord(body.x)
+  const y = spot ? spot.y : body.y === undefined ? 500 : coord(body.y)
   if (seats === null) return c.json({ error: "bad_seats" }, 400)
   if (x === null || y === null) return c.json({ error: "bad_position" }, 400)
   const shape = body.shape === undefined ? "round" : body.shape
@@ -333,4 +350,87 @@ floorRoutes.post("/tables/:id/update", requireRole(BOSS), async (c) => {
     })
   }
   return c.json({ ok: true })
+})
+
+// ---------- Delete a table ----------
+
+floorRoutes.post("/tables/:id/delete", requireRole(BOSS), async (c) => {
+  const actor = c.get("actor")
+  const db = drizzle(c.env.DB)
+  const [table] = await db
+    .select()
+    .from(diningTables)
+    .where(eq(diningTables.id, c.req.param("id")))
+    .limit(1)
+  if (!table) return c.json({ error: "not_found" }, 404)
+
+  // Once orders exist and point at this table, the database refuses the delete.
+  // Then we keep the row (old bills stay correct) and just take it off the plan.
+  let hidden = false
+  try {
+    await db.delete(diningTables).where(eq(diningTables.id, table.id))
+  } catch {
+    await db.update(diningTables).set({ active: false }).where(eq(diningTables.id, table.id))
+    hidden = true
+  }
+  await logAudit(db, actor, {
+    action: "table.delete",
+    targetType: "table",
+    targetId: table.id,
+    targetName: table.name,
+    details: { hidden },
+  })
+  return c.json({ ok: true, hidden })
+})
+
+// ---------- Auto-number ----------
+
+floorRoutes.post("/renumber", requireRole(BOSS), async (c) => {
+  const actor = c.get("actor")
+  const db = drizzle(c.env.DB)
+  const [fl, tb] = await Promise.all([
+    db
+      .select()
+      .from(floors)
+      .where(eq(floors.active, true))
+      .orderBy(asc(floors.sortOrder), asc(floors.name)),
+    db.select().from(diningTables).where(eq(diningTables.active, true)),
+  ])
+
+  // Floor by floor; on each floor row by row (top to bottom), each row left to right
+  const ordered: typeof tb = []
+  for (const f of fl) {
+    const rows: { y0: number; items: typeof tb }[] = []
+    for (const t of tb.filter((x) => x.floorId === f.id).sort((a, b) => a.y - b.y || a.x - b.x)) {
+      const row = rows[rows.length - 1]
+      if (row && t.y - row.y0 <= 90) row.items.push(t)
+      else rows.push({ y0: t.y, items: [t] })
+    }
+    for (const row of rows) ordered.push(...row.items.sort((a, b) => a.x - b.x))
+  }
+
+  const changes = ordered
+    .map((t, i) => ({ t, next: String(i + 1) }))
+    .filter((ch) => ch.t.name !== ch.next)
+  if (changes.length === 0) return c.json({ ok: true, changed: 0 })
+
+  // One all-or-nothing save. Step 1 parks the names, step 2 sets the final numbers,
+  // so two tables can never clash in the middle (even when swapping 3 and 4).
+  const park = changes.map(({ t }) =>
+    db.update(diningTables).set({ name: `~${t.id.slice(0, 8)}` }).where(eq(diningTables.id, t.id))
+  )
+  const final = changes.map(({ t, next }) =>
+    db.update(diningTables).set({ name: next }).where(eq(diningTables.id, t.id))
+  )
+  const all = [...park, ...final]
+  await db.batch(all as [(typeof all)[number], ...(typeof all)[number][]])
+
+  await logAudit(db, actor, {
+    action: "table.renumber",
+    targetType: "table",
+    targetId: "all",
+    targetName: "tables",
+    details: { changed: changes.length },
+  })
+  return c.json({ ok: true, changed: changes.length })
 })

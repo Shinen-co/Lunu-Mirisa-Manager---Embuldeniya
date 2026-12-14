@@ -1,17 +1,17 @@
 import { useRef, useState, type PointerEvent } from "react"
-import { Users } from "lucide-react"
 import { useTranslation } from "react-i18next"
-import { tableIcon, tableText } from "@/components/tables/table-style"
+import {
+  TABLE_RATIO,
+  floorPictures,
+  tableIcon,
+  tableSizePct,
+  tableText,
+} from "@/components/tables/table-style"
 import type { DiningTable, Floor } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 const clamp = (n: number) => Math.max(0, Math.min(1000, Math.round(n)))
 const BASE = import.meta.env.BASE_URL
-
-// The old PNG name still saved on a floor now points at the fast WebP
-function fastName(file: string) {
-  return file === "floor-plan.png" ? "floor-plan.webp" : file
-}
 
 // The restaurant picture with the tables on top. Positions are saved as 0-1000 across the
 // picture, so they stay put on any screen size. Give it key={floor.id} when the floor changes.
@@ -44,8 +44,7 @@ export function FloorMap({
     sy: number
     pos: { x: number; y: number } | null
   } | null>(null)
-  const file = fastName(floor.backgroundFile ?? "floor-plan.webp")
-  const tiny = file.replace(/\.\w+$/, "-tiny.webp") // small blurry preview shown instantly
+  const { file, tiny } = floorPictures(floor)
 
   function down(e: PointerEvent<HTMLButtonElement>, tb: DiningTable) {
     if (mode !== "edit") return
@@ -113,13 +112,26 @@ export function FloorMap({
 
       {tables.map((tb) => {
         const pos = live?.id === tb.id ? live : tb
-        const wide = tb.shape === "wide"
         const selected = selectedId === tb.id
+        // "3" becomes "Table 3"; a name like "Terrace" stays as it is
+        const label = /^\d+$/.test(tb.name)
+          ? t("tables.tableLabel", { defaultValue: "Table {{name}}", name: tb.name })
+          : tb.name
+        
+        // Text sizes are in "cqw" = % of THIS table's width, so they always fit the tabletop
+        const L = label.length
+                const nameSize = L <= 7 ? 12.5 : L <= 8 ? 11 : L <= 10 ? 9 : L <= 13 ? 7.5 : 6
+        const glow = selected
+          ? "drop-shadow(0 0 2px #fff) drop-shadow(0 0 3px #ef4444) drop-shadow(0 0 6px #ef4444)"
+          : tb.state === "bill"
+            ? "drop-shadow(0 0 4px #f59e0b) drop-shadow(0 3px 3px rgba(0,0,0,0.45))"
+            : "drop-shadow(0 3px 3px rgba(0,0,0,0.45))"
+        const light = tb.state === "occupied" || tb.state === "bill"
         return (
           <button
             key={tb.id}
             type="button"
-            aria-label={tb.name}
+            aria-label={label}
             onClick={mode === "view" ? () => onTap?.(tb) : undefined}
             onPointerDown={(e) => down(e, tb)}
             onPointerMove={move}
@@ -129,19 +141,18 @@ export function FloorMap({
               setLive(null)
             }}
             className={cn(
-              "absolute flex -translate-x-1/2 -translate-y-1/2 select-none flex-col items-center justify-center rounded-2xl",
+              "absolute flex -translate-x-1/2 -translate-y-1/2 select-none flex-col items-center justify-center",
               mode === "edit" ? "touch-none cursor-grab active:cursor-grabbing" : "touch-manipulation",
-              !tb.active && "opacity-40",
-              tb.state === "bill" && "ring-2 ring-amber-400",
-              selected && "ring-4 ring-red-500 ring-offset-2 ring-offset-white/70",
-              tableText[tb.state]
+              !tb.active && "opacity-40"
             )}
             style={{
               left: `${pos.x / 10}%`,
               top: `${pos.y / 10}%`,
-              width: wide ? "10%" : "6.5%",
-              aspectRatio: wide ? "1.7" : "1",
-              minWidth: wide ? "4.5rem" : "2.9rem",
+              width: `${tableSizePct(tb)}%`,
+              aspectRatio: String(TABLE_RATIO),
+              minWidth: "4.8rem",
+              containerType: "inline-size",
+              color: tableText[tb.state],
             }}
           >
             <img
@@ -150,14 +161,20 @@ export function FloorMap({
               draggable={false}
               decoding="async"
               className="pointer-events-none absolute inset-0 size-full object-contain"
+              style={{ filter: glow }}
             />
-            <span className="relative text-[clamp(0.8rem,1.7vw,1.25rem)] font-bold leading-none">
-              {tb.name}
+            <span
+                            className="relative max-w-[54cqw] truncate font-extrabold leading-none"
+              style={{
+                fontSize: `${nameSize}cqw`,
+                textShadow: light
+                  ? "0 1px 3px rgba(0,0,0,0.6)"
+                  : "0 0 4px rgba(255,255,255,0.9)",
+              }}
+            >
+              {label}
             </span>
-            <span className="relative mt-0.5 flex items-center gap-0.5 text-[10px] leading-none opacity-80">
-              <Users className="size-2.5" />
-              {tb.seats}
-            </span>
+            
           </button>
         )
       })}

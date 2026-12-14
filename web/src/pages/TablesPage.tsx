@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Maximize2, Pencil, RotateCw, Users, X } from "lucide-react"
+import { Maximize2, Pencil, RotateCw, X } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { FloorMap } from "@/components/tables/FloorMap"
-import { stateDot } from "@/components/tables/table-style"
+import { floorPictures, stateDot } from "@/components/tables/table-style"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -121,7 +121,7 @@ export default function TablesPage() {
       tables={tables}
       mode="view"
       onTap={setPicked}
-      reservedHeight={maximized ? "5rem" : "17rem"}
+      reservedHeight={maximized ? "0px" : "17rem"}
     />
   )
 
@@ -198,10 +198,7 @@ export default function TablesPage() {
                   className="flex touch-manipulation flex-col items-center gap-1 rounded-2xl border border-black/[0.06] bg-white py-4 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
                 >
                   <span className="text-2xl font-semibold">{tb.name}</span>
-                  <span className="flex items-center gap-1 text-xs text-neutral-500">
-                    <Users className="size-3" />
-                    {tb.seats}
-                  </span>
+                  
                   <span className={cn("size-2 rounded-full", stateDot[tb.state])} />
                 </button>
               ))}
@@ -211,27 +208,41 @@ export default function TablesPage() {
       )}
 
       {maximized && current && (
-        <div className="fixed inset-0 z-[45] flex flex-col bg-neutral-950">
-          <div className="flex items-center justify-between gap-3 px-4 py-3">
+        <div className="fixed inset-0 z-[45] overflow-hidden bg-neutral-950">
+          {/* blurred copy of the picture fills the side areas, so no empty black */}
+          <div
+            aria-hidden
+            className="absolute inset-0 scale-125 bg-cover bg-center opacity-50 blur-2xl"
+            style={{
+              backgroundImage: `url(${import.meta.env.BASE_URL}${floorPictures(current).tiny})`,
+            }}
+          />
+          {/* the map uses the full screen height */}
+          <div className="absolute inset-0 flex items-center justify-center">{map}</div>
+
+          {/* floor tabs + Close float on top of the map */}
+          <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-3 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))]">
             <div className="min-w-0 flex-1">{floors.length > 1 && floorChips}</div>
             <Button
               variant="secondary"
-              className="h-10 shrink-0 rounded-full px-4"
+              className="h-10 shrink-0 rounded-full px-4 shadow-md"
               onClick={leave}
             >
               <X className="size-4" />
               {t("tables.closeFull")}
             </Button>
           </div>
+
           {touch && portrait && (
-            <div className="mx-4 mb-2 flex items-center justify-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm text-white">
-              <RotateCw className="size-4" />
-              {t("tables.rotate", {
-                defaultValue: "Turn your device sideways for a bigger map",
-              })}
+            <div className="absolute inset-x-0 bottom-4 z-10 flex justify-center px-4">
+              <div className="flex items-center gap-2 rounded-full bg-black/70 px-4 py-2 text-sm text-white">
+                <RotateCw className="size-4" />
+                {t("tables.rotate", {
+                  defaultValue: "Turn your device sideways for a bigger map",
+                })}
+              </div>
             </div>
           )}
-          <div className="flex min-h-0 flex-1 items-center justify-center px-3 pb-3">{map}</div>
         </div>
       )}
 
@@ -241,8 +252,7 @@ export default function TablesPage() {
             <DialogHeader>
               <DialogTitle>{t("tables.tableTitle", { name: picked.name })}</DialogTitle>
               <p className="text-sm text-neutral-500">
-                {t("tables.seats", { n: picked.seats })} ·{" "}
-                {floors.find((f) => f.id === picked.floorId)?.name}
+                                {floors.find((f) => f.id === picked.floorId)?.name}
               </p>
             </DialogHeader>
             <div className="space-y-3 pb-6">

@@ -1,16 +1,24 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ArrowLeft, Pencil, Plus, Users } from "lucide-react"
+import { ArrowLeft, ListOrdered, Pencil, Plus } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { FloorMap } from "@/components/tables/FloorMap"
 import { FloorDialog, TableDialog } from "@/components/tables/FloorDialogs"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui-kit/dialog"
 import { Chip, ChipRow, EmptyState, PageHeader, Surface } from "@/components/ui-kit/page"
 import {
   ApiError,
   createTable,
   getFloorPlan,
+  renumberTables,
   updateTable,
   type Floor,
   type FloorPlan,
@@ -32,6 +40,7 @@ export default function FloorPlanPage() {
   const [floorId, setFloorId] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [dialog, setDialog] = useState<DialogState>(null)
+  const [renumberOpen, setRenumberOpen] = useState(false)
   const [error, setError] = useState("")
 
   const query = useQuery({ queryKey: ["floor"], queryFn: () => getFloorPlan(token) })
@@ -75,6 +84,19 @@ export default function FloorPlanPage() {
     onError: (err) => setError(floorErrorText(t, err)),
   })
 
+  const renumber = useMutation({
+    mutationFn: () => renumberTables(token),
+    onSuccess: async () => {
+      setError("")
+      await qc.invalidateQueries({ queryKey: ["floor"] })
+      setRenumberOpen(false)
+    },
+    onError: (err) => {
+      setError(floorErrorText(t, err))
+      setRenumberOpen(false)
+    },
+  })
+
   const dialogTable =
     dialog?.kind === "table" ? query.data?.tables.find((x) => x.id === dialog.id) : undefined
 
@@ -92,15 +114,29 @@ export default function FloorPlanPage() {
           title={t("nav.floorPlan")}
           subtitle={t("floorPlan.hint")}
           actions={
-            <Button
-              className="h-10 rounded-full bg-red-600 px-3.5 text-white hover:bg-red-700 sm:px-5"
-              aria-label={t("floorPlan.addTable")}
-              disabled={!current || !current.active || add.isPending}
-              onClick={() => add.mutate()}
-            >
-              <Plus className="size-4" />
-              <span className="hidden sm:inline">{t("floorPlan.addTable")}</span>
-            </Button>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                className="h-10 rounded-full px-3.5 sm:px-4"
+                aria-label={t("floorPlan.renumber", { defaultValue: "Auto-number" })}
+                disabled={!current || shown.length === 0}
+                onClick={() => setRenumberOpen(true)}
+              >
+                <ListOrdered className="size-4" />
+                <span className="hidden sm:inline">
+                  {t("floorPlan.renumber", { defaultValue: "Auto-number" })}
+                </span>
+              </Button>
+              <Button
+                className="h-10 rounded-full bg-red-600 px-3.5 text-white hover:bg-red-700 sm:px-5"
+                aria-label={t("floorPlan.addTable")}
+                disabled={!current || !current.active || add.isPending}
+                onClick={() => add.mutate()}
+              >
+                <Plus className="size-4" />
+                <span className="hidden sm:inline">{t("floorPlan.addTable")}</span>
+              </Button>
+            </div>
           }
         />
       </div>
@@ -188,10 +224,7 @@ export default function FloorPlanPage() {
                           className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left sm:px-5"
                         >
                           <span className="font-semibold">{tb.name}</span>
-                          <span className="flex items-center gap-1 text-sm text-neutral-500">
-                            <Users className="size-3.5" />
-                            {tb.seats} · {t(`floorPlan.shapes.${tb.shape}`)}
-                          </span>
+                          <Pencil className="size-4 text-neutral-300" />
                         </button>
                       </li>
                     ))}
@@ -214,7 +247,9 @@ export default function FloorPlanPage() {
                             className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left sm:px-5"
                           >
                             <span className="font-semibold">{tb.name}</span>
-                            <span className="text-sm text-neutral-500">{tb.seats}</span>
+                            <span className="text-sm text-neutral-500">
+                              {t("floorPlan.hiddenTag", { defaultValue: "Hidden" })}
+                            </span>
                           </button>
                         </li>
                       ))}
@@ -238,6 +273,32 @@ export default function FloorPlanPage() {
       )}
       {dialog?.kind === "floor" && (
         <FloorDialog token={token} floor={dialog.floor} onClose={() => setDialog(null)} />
+      )}
+
+      {renumberOpen && (
+        <Dialog open onOpenChange={(open) => !open && setRenumberOpen(false)}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>
+                {t("floorPlan.renumberTitle", { defaultValue: "Auto-number tables?" })}
+              </DialogTitle>
+            </DialogHeader>
+            <p className="text-sm text-neutral-600">
+              {t("floorPlan.renumberText", {
+                defaultValue:
+                  "Tables are numbered 1, 2, 3… floor by floor, left to right, top to bottom. Hidden tables keep their names.",
+              })}
+            </p>
+            <DialogFooter>
+              <Button disabled={renumber.isPending} onClick={() => renumber.mutate()}>
+                {t("floorPlan.renumberGo", { defaultValue: "Yes, number them" })}
+              </Button>
+              <Button variant="outline" onClick={() => setRenumberOpen(false)}>
+                {t("floorPlan.cancel", { defaultValue: "Cancel" })}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   )

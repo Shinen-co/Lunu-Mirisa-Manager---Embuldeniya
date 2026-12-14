@@ -79,6 +79,15 @@
     "orderSoon": "Taking an order from here arrives with the order screen."
   },
   "floorPlan": {
+    "renumber": "Auto-number",
+"renumberTitle": "Auto-number tables?",
+"renumberText": "Tables are numbered 1, 2, 3… floor by floor, left to right, top to bottom. Hidden tables keep their names.",
+"renumberGo": "Yes, number them",
+"deleteTable": "Delete table",
+"deleteText": "Delete this table? It disappears from the plan and its number is free again. Past orders stay in your history.",
+"deleteGo": "Yes, delete",
+"cancel": "Cancel",
+"hiddenTag": "Hidden",
     "hint": "Drag a table to move it. Tap a table to change it.",
     "addTable": "Add table",
     "addFloor": "Floor",
@@ -446,6 +455,8 @@
     }
   },
   "audit": {
+    "table_delete": "{{actor}} deleted table {{target}}",
+"table_renumber": "{{actor}} auto-numbered the tables",
             "empty": "Nothing recorded yet.",
     "stock_item_create": "{{actor}} added the ingredient {{target}}",
     "stock_item_update": "{{actor}} changed the ingredient {{target}}",

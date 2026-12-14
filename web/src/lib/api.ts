@@ -632,3 +632,8 @@ export const updateTable = (
     active?: boolean
   }
 ) => authed<{ ok: true }>(token, `/api/floor/tables/${id}/update`, input)
+export const deleteTable = (token: string, id: string) =>
+  authed<{ ok: true; hidden: boolean }>(token, `/api/floor/tables/${id}/delete`, {})
+
+export const renumberTables = (token: string) =>
+  authed<{ ok: true; changed: number }>(token, "/api/floor/renumber", {})
