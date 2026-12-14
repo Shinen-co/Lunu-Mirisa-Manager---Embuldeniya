@@ -70,6 +70,16 @@ async function freeSpot(db: Db, floorId: string) {
   return { x: 500, y: 500 }
 }
 
+// Is anyone using this table right now? Orders and reservations don't exist yet, so every table
+// is free for now. When they are built, THIS ONE function starts returning "occupied" or
+// "reserved", and delete / hide are blocked everywhere automatically.
+async function tableUsage(
+  _db: Db,
+  _tableId: string
+): Promise<"free" | "occupied" | "reserved"> {
+  return "free"
+}
+
 // ---------- Read ----------
 
 // Floors and tables. Owner and manager also see hidden ones.
@@ -325,7 +335,11 @@ floorRoutes.post("/tables/:id/update", requireRole(BOSS), async (c) => {
   }
   if (body?.active !== undefined) {
     if (typeof body.active !== "boolean") return c.json({ error: "bad_request" }, 400)
-    // Once orders exist, a table with an open order cannot be hidden
+        if (!body.active) {
+      const usage = await tableUsage(db, table.id)
+      if (usage === "occupied") return c.json({ error: "table_in_use" }, 409)
+      if (usage === "reserved") return c.json({ error: "table_reserved" }, 409)
+    }
     patch.active = body.active
   }
   if (Object.keys(patch).length === 0) return c.json({ error: "nothing_to_change" }, 400)
@@ -362,7 +376,13 @@ floorRoutes.post("/tables/:id/delete", requireRole(BOSS), async (c) => {
     .from(diningTables)
     .where(eq(diningTables.id, c.req.param("id")))
     .limit(1)
-  if (!table) return c.json({ error: "not_found" }, 404)
+    if (!table) return c.json({ error: "not_found" }, 404)
+
+  // Nobody can delete a table that is in use. A reserved table must have its
+  // reservation moved to another table first.
+  const usage = await tableUsage(db, table.id)
+  if (usage === "occupied") return c.json({ error: "table_in_use" }, 409)
+  if (usage === "reserved") return c.json({ error: "table_reserved" }, 409)
 
   // Once orders exist and point at this table, the database refuses the delete.
   // Then we keep the row (old bills stay correct) and just take it off the plan.

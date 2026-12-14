@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ArrowLeft, ListOrdered, Pencil, Plus } from "lucide-react"
+import { ArrowLeft, Check, ListOrdered, Pencil, Plus } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { FloorMap } from "@/components/tables/FloorMap"
-import { FloorDialog, TableDialog } from "@/components/tables/FloorDialogs"
+import { FloorDialog } from "@/components/tables/FloorDialogs"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -13,10 +13,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui-kit/dialog"
-import { Chip, ChipRow, EmptyState, PageHeader, Surface } from "@/components/ui-kit/page"
+import { Chip, ChipRow, EmptyState, PageHeader } from "@/components/ui-kit/page"
 import {
   ApiError,
   createTable,
+  deleteTable,
   getFloorPlan,
   renumberTables,
   updateTable,
@@ -27,10 +28,7 @@ import { useAuth } from "@/lib/auth-context"
 import { floorErrorText } from "@/lib/error-text"
 import { cn } from "@/lib/utils"
 
-type DialogState =
-  | { kind: "table"; id: string }
-  | { kind: "floor"; floor: Floor | null }
-  | null
+type DialogState = { kind: "floor"; floor: Floor | null } | null
 
 export default function FloorPlanPage() {
   const { t } = useTranslation()
@@ -41,6 +39,7 @@ export default function FloorPlanPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [dialog, setDialog] = useState<DialogState>(null)
   const [renumberOpen, setRenumberOpen] = useState(false)
+  const [deleteId, setDeleteId] = useState<string | null>(null)
   const [error, setError] = useState("")
 
   const query = useQuery({ queryKey: ["floor"], queryFn: () => getFloorPlan(token) })
@@ -52,9 +51,8 @@ export default function FloorPlanPage() {
   const floors = query.data?.floors ?? []
   const activeFloors = floors.filter((f) => f.active)
   const current = floors.find((f) => f.id === floorId) ?? activeFloors[0] ?? floors[0]
-  const onFloor = (query.data?.tables ?? []).filter((x) => x.floorId === current?.id)
-  const shown = onFloor.filter((x) => x.active)
-  const hidden = onFloor.filter((x) => !x.active)
+  const shown = (query.data?.tables ?? []).filter((x) => x.floorId === current?.id && x.active)
+  const toDelete = (query.data?.tables ?? []).find((x) => x.id === deleteId)
 
   // A drop moves the table on screen at once and saves in the background
   const move = useMutation({
@@ -84,6 +82,21 @@ export default function FloorPlanPage() {
     onError: (err) => setError(floorErrorText(t, err)),
   })
 
+  const remove = useMutation({
+    mutationFn: (id: string) => deleteTable(token, id),
+    onSuccess: async () => {
+      setError("")
+      setDeleteId(null)
+      setSelectedId(null)
+      await qc.invalidateQueries({ queryKey: ["floor"] })
+    },
+    onError: async (err) => {
+      setDeleteId(null)
+      setError(floorErrorText(t, err))
+      await qc.invalidateQueries({ queryKey: ["floor"] })
+    },
+  })
+
   const renumber = useMutation({
     mutationFn: () => renumberTables(token),
     onSuccess: async () => {
@@ -96,9 +109,6 @@ export default function FloorPlanPage() {
       setRenumberOpen(false)
     },
   })
-
-  const dialogTable =
-    dialog?.kind === "table" ? query.data?.tables.find((x) => x.id === dialog.id) : undefined
 
   return (
     <div className="w-full space-y-4">
@@ -135,6 +145,15 @@ export default function FloorPlanPage() {
               >
                 <Plus className="size-4" />
                 <span className="hidden sm:inline">{t("floorPlan.addTable")}</span>
+              </Button>
+              <Button
+                asChild
+                className="h-10 rounded-full bg-neutral-900 px-4 text-white hover:bg-neutral-800 sm:px-5"
+              >
+                <Link to="/tables">
+                  <Check className="size-4" />
+                  {t("floorPlan.saveBack", { defaultValue: "Save" })}
+                </Link>
               </Button>
             </div>
           }
@@ -200,79 +219,81 @@ export default function FloorPlanPage() {
               selectedId={selectedId}
               reservedHeight="19rem"
               onMove={onMove}
-              onTap={(tb) => {
-                setSelectedId(tb.id)
-                setDialog({ kind: "table", id: tb.id })
-              }}
+              onTap={(tb) => setSelectedId(tb.id)}
+              onBackgroundTap={() => setSelectedId(null)}
+              onDelete={(tb) => setDeleteId(tb.id)}
             />
-          )}
-
-          {current && (
-            <section className="space-y-2">
-              <h2 className="px-1 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                {t("floorPlan.tablesOn")} ({shown.length})
-              </h2>
-              {shown.length === 0 && <EmptyState>{t("floorPlan.none")}</EmptyState>}
-              {shown.length > 0 && (
-                <Surface className="overflow-hidden">
-                  <ul className="divide-y divide-black/5">
-                    {shown.map((tb) => (
-                      <li key={tb.id}>
-                        <button
-                          type="button"
-                          onClick={() => setDialog({ kind: "table", id: tb.id })}
-                          className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left sm:px-5"
-                        >
-                          <span className="font-semibold">{tb.name}</span>
-                          <Pencil className="size-4 text-neutral-300" />
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </Surface>
-              )}
-
-              {hidden.length > 0 && (
-                <>
-                  <h3 className="px-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-neutral-400">
-                    {t("floorPlan.hiddenTables")} ({hidden.length})
-                  </h3>
-                  <Surface className="overflow-hidden opacity-70">
-                    <ul className="divide-y divide-black/5">
-                      {hidden.map((tb) => (
-                        <li key={tb.id}>
-                          <button
-                            type="button"
-                            onClick={() => setDialog({ kind: "table", id: tb.id })}
-                            className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left sm:px-5"
-                          >
-                            <span className="font-semibold">{tb.name}</span>
-                            <span className="text-sm text-neutral-500">
-                              {t("floorPlan.hiddenTag", { defaultValue: "Hidden" })}
-                            </span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </Surface>
-                </>
-              )}
-            </section>
           )}
         </>
       )}
 
-      {dialogTable && (
-        <TableDialog
-          key={dialogTable.id}
-          token={token}
-          table={dialogTable}
-          floors={activeFloors}
-          onClose={() => setDialog(null)}
-        />
-      )}
       {dialog?.kind === "floor" && (
         <FloorDialog token={token} floor={dialog.floor} onClose={() => setDialog(null)} />
+      )}
+
+      {/* ✕ on a table: confirm, or explain why it can't be deleted */}
+      {toDelete && (
+        <Dialog open onOpenChange={(open) => !open && setDeleteId(null)}>
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>
+                {t("floorPlan.deleteTitle", {
+                  defaultValue: "Delete table {{name}}?",
+                  name: toDelete.name,
+                })}
+              </DialogTitle>
+            </DialogHeader>
+            {toDelete.state === "occupied" || toDelete.state === "bill" ? (
+              <>
+                <p className="text-sm text-neutral-600">
+                  {t("floorPlan.inUseText", {
+                    defaultValue: "This table is in use right now. Free it first, then delete it.",
+                  })}
+                </p>
+                <DialogFooter>
+                  <Button onClick={() => setDeleteId(null)}>
+                    {t("floorPlan.ok", { defaultValue: "OK" })}
+                  </Button>
+                </DialogFooter>
+              </>
+            ) : toDelete.state === "reserved" ? (
+              <>
+                <p className="text-sm text-neutral-600">
+                  {t("floorPlan.reservedText", {
+                    defaultValue:
+                      "This table has a reservation. Move the reservation to another table first, then delete it.",
+                  })}
+                </p>
+                <DialogFooter>
+                  <Button onClick={() => setDeleteId(null)}>
+                    {t("floorPlan.ok", { defaultValue: "OK" })}
+                  </Button>
+                </DialogFooter>
+              </>
+            ) : (
+              <>
+                <p className="text-sm text-neutral-600">
+                  {t("floorPlan.deleteText", {
+                    defaultValue:
+                      "Delete this table? It disappears from the plan and its number is free again. Past orders stay in your history.",
+                  })}
+                </p>
+                <DialogFooter>
+                  <Button
+                    className="bg-red-600 text-white hover:bg-red-700"
+                    disabled={remove.isPending}
+                    onClick={() => remove.mutate(toDelete.id)}
+                  >
+                    {t("floorPlan.deleteGo", { defaultValue: "Yes, delete" })}
+                  </Button>
+                  <Button variant="outline" onClick={() => setDeleteId(null)}>
+                    {t("floorPlan.cancel", { defaultValue: "Cancel" })}
+                  </Button>
+                </DialogFooter>
+              </>
+            )}
+          </DialogContent>
+        </Dialog>
       )}
 
       {renumberOpen && (

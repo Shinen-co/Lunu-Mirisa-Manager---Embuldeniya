@@ -1,4 +1,5 @@
-import { useRef, useState, type PointerEvent } from "react"
+import { useEffect, useRef, useState, type PointerEvent } from "react"
+import { X } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import {
   TABLE_RATIO,
@@ -12,6 +13,8 @@ import { cn } from "@/lib/utils"
 
 const clamp = (n: number) => Math.max(0, Math.min(1000, Math.round(n)))
 const BASE = import.meta.env.BASE_URL
+const MIN_TABLE_PX = 76.8 // 4.8rem
+const COMPACT_BELOW_PX = 140 // smaller tables than this show only the number
 
 // The restaurant picture with the tables on top. Positions are saved as 0-1000 across the
 // picture, so they stay put on any screen size. Give it key={floor.id} when the floor changes.
@@ -23,6 +26,8 @@ export function FloorMap({
   reservedHeight = "13rem",
   onTap,
   onMove,
+  onDelete,
+  onBackgroundTap,
 }: {
   floor: Floor
   tables: DiningTable[]
@@ -31,10 +36,13 @@ export function FloorMap({
   reservedHeight?: string // screen height kept free for headers, so the map never scrolls
   onTap?: (table: DiningTable) => void
   onMove?: (id: string, x: number, y: number) => void
+  onDelete?: (table: DiningTable) => void // edit mode: the red ✕ on the selected table
+  onBackgroundTap?: () => void
 }) {
   const { t } = useTranslation()
   const [ratio, setRatio] = useState(16 / 9)
   const [missing, setMissing] = useState(false)
+  const [boxW, setBoxW] = useState(0)
   const [live, setLive] = useState<{ id: string; x: number; y: number } | null>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const drag = useRef<{
@@ -45,6 +53,16 @@ export function FloorMap({
     pos: { x: number; y: number } | null
   } | null>(null)
   const { file, tiny } = floorPictures(floor)
+
+  // Know how wide the map really is, so small screens get the big-number look
+  useEffect(() => {
+    const el = boxRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setBoxW(el.clientWidth))
+    ro.observe(el)
+    setBoxW(el.clientWidth)
+    return () => ro.disconnect()
+  }, [])
 
   function down(e: PointerEvent<HTMLButtonElement>, tb: DiningTable) {
     if (mode !== "edit") return
@@ -78,6 +96,7 @@ export function FloorMap({
   return (
     <div
       ref={boxRef}
+      onClick={() => onBackgroundTap?.()}
       className="relative mx-auto overflow-hidden rounded-2xl bg-neutral-300 shadow-sm"
       style={{
         aspectRatio: String(ratio),
@@ -113,14 +132,33 @@ export function FloorMap({
       {tables.map((tb) => {
         const pos = live?.id === tb.id ? live : tb
         const selected = selectedId === tb.id
-        // "3" becomes "Table 3"; a name like "Terrace" stays as it is
-        const label = /^\d+$/.test(tb.name)
+        const tablePx = Math.max((boxW * tableSizePct(tb)) / 100, MIN_TABLE_PX)
+        const compact = tablePx < COMPACT_BELOW_PX
+        const numeric = /^\d+$/.test(tb.name)
+        const full = numeric
           ? t("tables.tableLabel", { defaultValue: "Table {{name}}", name: tb.name })
           : tb.name
-        
-        // Text sizes are in "cqw" = % of THIS table's width, so they always fit the tabletop
+        // small screens: just the big number; big screens: "Table 3"
+        const label = compact ? tb.name : full
         const L = label.length
-                const nameSize = L <= 7 ? 12.5 : L <= 8 ? 11 : L <= 10 ? 9 : L <= 13 ? 7.5 : 6
+        // Text sizes are in "cqw" = % of THIS table's width, so they always fit the tabletop
+        const nameSize = compact
+          ? L <= 2
+            ? 26
+            : L <= 4
+              ? 17
+              : L <= 7
+                ? 10.5
+                : 8
+          : L <= 7
+            ? 11
+            : L <= 8
+              ? 10
+              : L <= 10
+                ? 8.5
+                : L <= 13
+                  ? 7
+                  : 5.8
         const glow = selected
           ? "drop-shadow(0 0 2px #fff) drop-shadow(0 0 3px #ef4444) drop-shadow(0 0 6px #ef4444)"
           : tb.state === "bill"
@@ -128,23 +166,10 @@ export function FloorMap({
             : "drop-shadow(0 3px 3px rgba(0,0,0,0.45))"
         const light = tb.state === "occupied" || tb.state === "bill"
         return (
-          <button
+          <div
             key={tb.id}
-            type="button"
-            aria-label={label}
-            onClick={mode === "view" ? () => onTap?.(tb) : undefined}
-            onPointerDown={(e) => down(e, tb)}
-            onPointerMove={move}
-            onPointerUp={() => up(tb)}
-            onPointerCancel={() => {
-              drag.current = null
-              setLive(null)
-            }}
-            className={cn(
-              "absolute flex -translate-x-1/2 -translate-y-1/2 select-none flex-col items-center justify-center",
-              mode === "edit" ? "touch-none cursor-grab active:cursor-grabbing" : "touch-manipulation",
-              !tb.active && "opacity-40"
-            )}
+            onClick={(e) => e.stopPropagation()}
+            className={cn("absolute -translate-x-1/2 -translate-y-1/2", !tb.active && "opacity-40")}
             style={{
               left: `${pos.x / 10}%`,
               top: `${pos.y / 10}%`,
@@ -153,29 +178,57 @@ export function FloorMap({
               minWidth: "4.8rem",
               containerType: "inline-size",
               color: tableText[tb.state],
+              zIndex: selected ? 5 : undefined,
             }}
           >
-            <img
-              src={`${BASE}tables/${tableIcon[tb.state]}`}
-              alt=""
-              draggable={false}
-              decoding="async"
-              className="pointer-events-none absolute inset-0 size-full object-contain"
-              style={{ filter: glow }}
-            />
-            <span
-                            className="relative max-w-[54cqw] truncate font-extrabold leading-none"
-              style={{
-                fontSize: `${nameSize}cqw`,
-                textShadow: light
-                  ? "0 1px 3px rgba(0,0,0,0.6)"
-                  : "0 0 4px rgba(255,255,255,0.9)",
+            <button
+              type="button"
+              aria-label={full}
+              onClick={mode === "view" ? () => onTap?.(tb) : undefined}
+              onPointerDown={(e) => down(e, tb)}
+              onPointerMove={move}
+              onPointerUp={() => up(tb)}
+              onPointerCancel={() => {
+                drag.current = null
+                setLive(null)
               }}
+              className={cn(
+                "absolute inset-0 flex select-none flex-col items-center justify-center",
+                mode === "edit" ? "touch-none cursor-grab active:cursor-grabbing" : "touch-manipulation"
+              )}
             >
-              {label}
-            </span>
-            
-          </button>
+              <img
+                src={`${BASE}tables/${tableIcon[tb.state]}`}
+                alt=""
+                draggable={false}
+                decoding="async"
+                className="pointer-events-none absolute inset-0 size-full object-contain"
+                style={{ filter: glow }}
+              />
+              <span
+                className="relative max-w-[54cqw] truncate font-extrabold leading-none"
+                style={{
+                  fontSize: `${nameSize}cqw`,
+                  textShadow: light
+                    ? "0 1px 3px rgba(0,0,0,0.6)"
+                    : "0 0 4px rgba(255,255,255,0.9)",
+                }}
+              >
+                {label}
+              </span>
+            </button>
+
+            {mode === "edit" && selected && onDelete && (
+              <button
+                type="button"
+                aria-label={t("floorPlan.deleteTable", { defaultValue: "Delete table" })}
+                onClick={() => onDelete(tb)}
+                className="absolute -left-[3%] -top-[3%] z-10 grid size-7 touch-manipulation place-items-center rounded-full bg-red-600 text-white shadow-md ring-2 ring-white"
+              >
+                <X className="size-4" strokeWidth={3} />
+              </button>
+            )}
+          </div>
         )
       })}
     </div>

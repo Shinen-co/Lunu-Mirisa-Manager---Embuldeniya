@@ -79,6 +79,11 @@
     "orderSoon": "Taking an order from here arrives with the order screen."
   },
   "floorPlan": {
+    "deleteTitle": "Delete table {{name}}?",
+"inUseText": "This table is in use right now. Free it first, then delete it.",
+"reservedText": "This table has a reservation. Move the reservation to another table first, then delete it.",
+"ok": "OK",
+"saveBack": "Save",
     "renumber": "Auto-number",
 "renumberTitle": "Auto-number tables?",
 "renumberText": "Tables are numbered 1, 2, 3… floor by floor, left to right, top to bottom. Hidden tables keep their names.",
@@ -109,6 +114,8 @@
     "tablesOn": "Tables on this floor",
     "none": "No tables on this floor yet.",
     "errors": {
+      "table_in_use": "This table is in use. Free it first.",
+"table_reserved": "This table has a reservation. Move it to another table first.",
       "bad_name": "Enter a name (short is best).",
       "name_taken": "Another active table or floor has this name.",
       "bad_seats": "Seats must be between 1 and 40.",
