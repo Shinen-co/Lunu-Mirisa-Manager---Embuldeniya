@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { Maximize2, Pencil, Users, X } from "lucide-react"
+import { Maximize2, Pencil, RotateCw, Users, X } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { FloorMap } from "@/components/tables/FloorMap"
 import { stateDot } from "@/components/tables/table-style"
@@ -12,11 +12,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui-kit/dialog"
-import { Chip, ChipRow, EmptyState, PageHeader } from "@/components/ui-kit/page"
+import { ChipRow, EmptyState, PageHeader } from "@/components/ui-kit/page"
 import { ApiError, getFloorPlan, type DiningTable } from "@/lib/api"
 import { useAuth } from "@/lib/auth-context"
 import { useIsPhone } from "@/lib/use-phone"
 import { cn } from "@/lib/utils"
+
+type OrientationApi = { lock?: (o: string) => Promise<void>; unlock?: () => void }
+const orientation = () => screen.orientation as unknown as OrientationApi | undefined
 
 export default function TablesPage() {
   const { t } = useTranslation()
@@ -27,7 +30,9 @@ export default function TablesPage() {
   const [floorId, setFloorId] = useState<string | null>(null)
   const [viewPick, setViewPick] = useState<"map" | "list" | null>(null)
   const [maximized, setMaximized] = useState(false)
+  const [portrait, setPortrait] = useState(false)
   const [picked, setPicked] = useState<DiningTable | null>(null)
+  const touch = window.matchMedia("(pointer: coarse)").matches
 
   const query = useQuery({ queryKey: ["floor"], queryFn: () => getFloorPlan(token) })
 
@@ -54,23 +59,58 @@ export default function TablesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [maximized])
 
-  function enter() {
+  // Know if the device is held upright while the map is full screen (for the rotate hint)
+  useEffect(() => {
+    if (!maximized) return
+    const mq = window.matchMedia("(orientation: portrait)")
+    const on = () => setPortrait(mq.matches)
+    on()
+    mq.addEventListener("change", on)
+    return () => mq.removeEventListener("change", on)
+  }, [maximized])
+
+  async function enter() {
     setMaximized(true)
-    document.documentElement.requestFullscreen?.()?.catch(() => undefined)
+    try {
+      await document.documentElement.requestFullscreen?.()
+      // Phones and tablets: turn sideways (works on Android Chrome; iPhone just shows the hint)
+      if (touch) await orientation()?.lock?.("landscape")
+    } catch {
+      /* some browsers refuse; the overlay and the hint still work */
+    }
   }
   function leave() {
     setMaximized(false)
+    try {
+      orientation()?.unlock?.()
+    } catch {
+      /* ignore */
+    }
     if (document.fullscreenElement) document.exitFullscreen()?.catch(() => undefined)
   }
 
+  // Both tabs white; the selected one is red with a white border
   const floorChips = (
     <ChipRow>
-      {floors.map((f) => (
-        <Chip key={f.id} active={f.id === current?.id} onClick={() => setFloorId(f.id)}>
-          {f.name}
-          <span className="opacity-60">{countOn(f.id)}</span>
-        </Chip>
-      ))}
+      {floors.map((f) => {
+        const on = f.id === current?.id
+        return (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => setFloorId(f.id)}
+            className={cn(
+              "m-[3px] flex shrink-0 touch-manipulation items-center gap-2 rounded-full border-2 px-4 py-1.5 text-sm font-semibold transition-colors",
+              on
+                ? "border-white bg-red-600 text-white shadow-md ring-2 ring-red-600"
+                : "border-black/10 bg-white text-neutral-900 shadow-sm"
+            )}
+          >
+            {f.name}
+            <span className="opacity-60">{countOn(f.id)}</span>
+          </button>
+        )
+      })}
     </ChipRow>
   )
 
@@ -81,7 +121,7 @@ export default function TablesPage() {
       tables={tables}
       mode="view"
       onTap={setPicked}
-      reservedHeight={maximized ? "6rem" : "17rem"}
+      reservedHeight={maximized ? "5rem" : "17rem"}
     />
   )
 
@@ -183,6 +223,14 @@ export default function TablesPage() {
               {t("tables.closeFull")}
             </Button>
           </div>
+          {touch && portrait && (
+            <div className="mx-4 mb-2 flex items-center justify-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm text-white">
+              <RotateCw className="size-4" />
+              {t("tables.rotate", {
+                defaultValue: "Turn your device sideways for a bigger map",
+              })}
+            </div>
+          )}
           <div className="flex min-h-0 flex-1 items-center justify-center px-3 pb-3">{map}</div>
         </div>
       )}
