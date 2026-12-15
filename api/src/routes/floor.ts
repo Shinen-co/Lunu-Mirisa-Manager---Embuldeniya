@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import { drizzle } from "drizzle-orm/d1"
-import { and, asc, eq } from "drizzle-orm"
-import { diningTables, floors, type Role } from "../db/schema"
+import { and, asc, eq, inArray } from "drizzle-orm"
+import { diningTables, floors, orders, type Role } from "../db/schema"
 import { logAudit } from "../lib/audit"
 import { requireRole, type AuthEnv } from "../lib/auth"
 
@@ -72,12 +72,14 @@ async function freeSpot(db: Db, floorId: string) {
 
 // Is anyone using this table right now? Orders and reservations don't exist yet, so every table
 // is free for now. When they are built, THIS ONE function starts returning "occupied" or
-// "reserved", and delete / hide are blocked everywhere automatically.
-async function tableUsage(
-  _db: Db,
-  _tableId: string
-): Promise<"free" | "occupied" | "reserved"> {
-  return "free"
+// "reserved", and delete / hide are blocked everywhere automatically. (Test v)
+async function tableUsage(db: Db, tableId: string): Promise<"free" | "occupied" | "reserved"> {
+  const rows = await db
+    .select({ id: orders.id })
+    .from(orders)
+    .where(and(eq(orders.tableId, tableId), inArray(orders.status, ["open", "bill_requested", "paid"])))
+    .limit(1)
+  return rows.length > 0 ? "occupied" : "free"
 }
 
 // ---------- Read ----------
@@ -87,10 +89,17 @@ floorRoutes.get("/", requireRole(FLOOR_STAFF), async (c) => {
   const actor = c.get("actor")
   const boss = actor.role === "owner" || actor.role === "manager"
   const db = drizzle(c.env.DB)
-  const [fl, tb] = await Promise.all([
+    const [fl, tb, running] = await Promise.all([
     db.select().from(floors).orderBy(asc(floors.sortOrder), asc(floors.name)),
     db.select().from(diningTables),
+    db
+      .select({ tableId: orders.tableId, status: orders.status })
+      .from(orders)
+      .where(and(eq(orders.type, "dine_in"), inArray(orders.status, ["open", "bill_requested", "paid"]))),
   ])
+  // A table with a running order is red; once the bill is asked for it turns amber
+  const inUse = new Map<string, "occupied" | "bill">()
+  for (const o of running) if (o.tableId) inUse.set(o.tableId, o.status === "open" ? "occupied" : "bill")
   const liveFloors = new Set(fl.filter((f) => f.active).map((f) => f.id))
   return c.json({
     floors: fl
@@ -114,8 +123,7 @@ floorRoutes.get("/", requireRole(FLOOR_STAFF), async (c) => {
         y: x.y,
         shape: x.shape,
         active: x.active,
-        // Free, occupied, bill requested or reserved: switched on with the order screen
-        state: "free" as const,
+               state: inUse.get(x.id) ?? ("free" as const),
       })),
   })
 })

@@ -462,6 +462,11 @@
     }
   },
   "audit": {
+    "order_create": "{{actor}} started order {{target}}",
+"order_cancel": "{{actor}} cancelled order {{target}}",
+"order_item_cancel": "{{actor}} cancelled {{target}} from an order",
+"order_pay": "{{actor}} took payment for {{target}}",
+"order_done": "{{actor}} finished {{target}} (table is free)",
     "table_delete": "{{actor}} deleted table {{target}}",
 "table_renumber": "{{actor}} auto-numbered the tables",
             "empty": "Nothing recorded yet.",

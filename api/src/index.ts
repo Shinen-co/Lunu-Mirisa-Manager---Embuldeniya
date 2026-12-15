@@ -9,6 +9,7 @@ import { PIN_LENGTH } from "./lib/roles"
 import { auditRoutes } from "./routes/audit"
 import { floorRoutes } from "./routes/floor"
 import { menuRoutes } from "./routes/menu"
+import { orderRoutes } from "./routes/orders"
 
 import { recipeRoutes } from "./routes/recipes"
 import { restockRoutes } from "./routes/restock"
@@ -54,6 +55,9 @@ app.route("/api/menu", menuRoutes)
 
 // Floors and tables (everyone on the floor reads; owner and manager edit)
 app.route("/api/floor", floorRoutes)
+
+// Orders: kitchen board, waiters, cashier, takeaway and phone orders
+app.route("/api/orders", orderRoutes)
 
 // Stock ledger (owner and manager)
 app.route("/api/stock", stockRoutes)

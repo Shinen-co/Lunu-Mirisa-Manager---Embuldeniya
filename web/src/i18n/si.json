@@ -463,6 +463,11 @@
     }
   },
   "audit": {
+    "order_create": "{{actor}} විසින් {{target}} ඇණවුම ආරම්භ කළේය",
+"order_cancel": "{{actor}} විසින් {{target}} ඇණවුම අවලංගු කළේය",
+"order_item_cancel": "{{actor}} විසින් ඇණවුමකින් {{target}} අවලංගු කළේය",
+"order_pay": "{{actor}} විසින් {{target}} සඳහා ගෙවීම ලබා ගත්තේය",
+"order_done": "{{actor}} විසින් {{target}} අවසන් කළේය (මේසය නිදහස්)",
     "table_delete": "{{actor}} විසින් මේසය {{target}} මකා දැමීය",
 "table_renumber": "{{actor}} විසින් මේස ස්වයංක්‍රීයව අංක කළේය",
             "empty": "තවම කිසිවක් සටහන් වී නැත.",

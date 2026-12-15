@@ -34,7 +34,11 @@ export default function TablesPage() {
   const [picked, setPicked] = useState<DiningTable | null>(null)
   const touch = window.matchMedia("(pointer: coarse)").matches
 
-  const query = useQuery({ queryKey: ["floor"], queryFn: () => getFloorPlan(token) })
+   const query = useQuery({
+    queryKey: ["floor"],
+    queryFn: () => getFloorPlan(token),
+    refetchInterval: 2000, // real time: every device sees a table turn red within 2 seconds
+  })
 
   useEffect(() => {
     if (query.error instanceof ApiError && query.error.status === 401) logout()

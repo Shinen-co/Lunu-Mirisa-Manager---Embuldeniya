@@ -462,6 +462,11 @@
     }
   },
   "audit": {
+    "order_create": "{{actor}} ஆர்டர் {{target}} ஐ தொடங்கினார்",
+"order_cancel": "{{actor}} ஆர்டர் {{target}} ஐ ரத்து செய்தார்",
+"order_item_cancel": "{{actor}} ஆர்டரிலிருந்து {{target}} ஐ ரத்து செய்தார்",
+"order_pay": "{{actor}} {{target}} க்கான பணம் பெற்றார்",
+"order_done": "{{actor}} {{target}} ஐ முடித்தார் (மேசை காலி)",
     "table_delete": "{{actor}} மேசை {{target}} ஐ நீக்கினார்",
 "table_renumber": "{{actor}} மேசைகளை தானாக எண்ணிட்டார்",
             "empty": "இன்னும் எதுவும் பதிவாகவில்லை.",

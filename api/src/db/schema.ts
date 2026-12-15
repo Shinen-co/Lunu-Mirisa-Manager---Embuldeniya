@@ -1,4 +1,5 @@
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core"
+import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core"
+import { sql } from "drizzle-orm"
 
 export const roles = ["owner", "manager", "cashier", "waiter", "kitchen", "delivery"] as const
 export type Role = (typeof roles)[number]
@@ -305,3 +306,89 @@ export const diningTables = sqliteTable("dining_tables", {
     .default("round"),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
 })
+
+// One row per order. Dine-in has a table and a waiter but no number; takeaway and phone
+// orders get a number that starts at 1 every day. Rows are never deleted.
+export const orders = sqliteTable(
+  "orders",
+  {
+    id: text("id").primaryKey(), // made by the screen, so a double tap saves once
+    branchId: text("branch_id"),
+    type: text("type", { enum: ["dine_in", "takeaway", "phone"] }).notNull(),
+    day: text("day").notNull(), // YYYY-MM-DD, Sri Lanka date
+    number: integer("number"), // takeaway and phone only
+    tableId: text("table_id").references(() => diningTables.id),
+    waiterId: text("waiter_id").references(() => staff.id),
+    waiterName: text("waiter_name"),
+    phoneLast3: text("phone_last3"),
+    status: text("status", {
+      enum: ["open", "bill_requested", "paid", "closed", "cancelled"],
+    })
+      .notNull()
+      .default("open"),
+    note: text("note"),
+    totalCents: integer("total_cents").notNull().default(0),
+    paymentMethod: text("payment_method", { enum: ["cash", "card", "other"] }),
+    createdAt: integer("created_at").notNull(),
+    createdById: text("created_by_id").notNull(),
+    createdByName: text("created_by_name").notNull(),
+    billRequestedAt: integer("bill_requested_at"),
+    billPrintedAt: integer("bill_printed_at"),
+    paidAt: integer("paid_at"),
+    paidByName: text("paid_by_name"),
+    closedAt: integer("closed_at"),
+  },
+  (t) => [
+    index("orders_day_idx").on(t.day),
+    index("orders_status_idx").on(t.status),
+    // Two devices can never take the same table at the same time
+    uniqueIndex("orders_one_live_per_table")
+      .on(t.tableId)
+      .where(sql`${t.tableId} IS NOT NULL AND ${t.status} IN ('open','bill_requested','paid')`),
+  ]
+)
+
+// One row per dish on an order. Name and price are copied, so old bills never change.
+export const orderItems = sqliteTable(
+  "order_items",
+  {
+    id: text("id").primaryKey(), // made by the screen
+    orderId: text("order_id")
+      .notNull()
+      .references(() => orders.id),
+    itemId: text("item_id")
+      .notNull()
+      .references(() => menuItems.id),
+    portionId: text("portion_id").references(() => menuPortions.id),
+    name: text("name").notNull(),
+    unitPriceCents: integer("unit_price_cents").notNull(),
+    qty: integer("qty").notNull(),
+    note: text("note"),
+    status: text("status", {
+      enum: ["new", "preparing", "ready", "served", "cancelled"],
+    })
+      .notNull()
+      .default("new"),
+    round: integer("round").notNull().default(1), // 1 = first send, 2 = "add more"...
+    createdAt: integer("created_at").notNull(),
+    seenAt: integer("seen_at"), // kitchen noticed it (stops the bell)
+    preparingAt: integer("preparing_at"),
+    readyAt: integer("ready_at"),
+    readyAckAt: integer("ready_ack_at"), // waiter noticed it (stops the ding)
+    servedAt: integer("served_at"),
+    cancelledAt: integer("cancelled_at"),
+    cancelledByName: text("cancelled_by_name"),
+  },
+  (t) => [index("order_items_order_idx").on(t.orderId), index("order_items_status_idx").on(t.status)]
+)
+
+// Last order number used per day and type
+export const orderCounters = sqliteTable(
+  "order_counters",
+  {
+    day: text("day").notNull(),
+    type: text("type").notNull(),
+    n: integer("n").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.type] })]
+)
