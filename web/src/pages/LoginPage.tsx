@@ -26,6 +26,7 @@ import {
   subscribeSound,
   unlockSound,
 } from "@/lib/sound"
+import { ringBell, unlockBell } from "@/lib/bell"
 import { useClock } from "@/hooks/useClock"
 import { useOnline } from "@/hooks/useOnline"
 
@@ -146,7 +147,12 @@ export default function LoginPage({ onLogin }: Props) {
 
   async function testSound() {
     await unlockSound()
+    await unlockBell()
     playChime()
+    // the three real bells: kitchen now, waiter ding, cashier ding
+    ringBell("kitchen")
+    window.setTimeout(() => ringBell("waiter"), 3600)
+    window.setTimeout(() => ringBell("cashier"), 5600)
   }
 
   async function install() {

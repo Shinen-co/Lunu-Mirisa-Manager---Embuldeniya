@@ -2,6 +2,8 @@
     "brand": { "tagline": "ගමේ රසට - ගමේ කෑම", "branch": "Embuldeniya" },
   "branch": { "title": "Select branch" },
     "login": {
+      "pickName": "Choose your name",
+"people": "{{n}} people",
     "whoIs": "Who's logging in?",
     "enterPin": "Enter your PIN",
     "wrongPin": "Wrong PIN. Try again.",
