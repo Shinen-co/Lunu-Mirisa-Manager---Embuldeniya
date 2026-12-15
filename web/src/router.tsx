@@ -14,6 +14,7 @@ import ComingSoon from "@/pages/ComingSoon"
 import AuditPage from "@/pages/AuditPage"
 import FloorPlanPage from "@/pages/FloorPlanPage"
 import MenuPage from "@/pages/MenuPage"
+import NewOrderPage from "@/pages/NewOrderPage"
 import RestockPage from "@/pages/RestockPage"
 import StockPage from "@/pages/StockPage"
 import TablesPage from "@/pages/TablesPage"
@@ -26,7 +27,8 @@ const PAGES: Record<string, () => ReactElement> = {
   settings: SettingsHubPage,
   audit: AuditPage,
       menu: MenuPage,
-  tables: TablesPage,
+    tables: TablesPage,
+  newOrder: NewOrderPage,
    stock: StockPage,
     restock: RestockPage,
   wastage: WastagePage,

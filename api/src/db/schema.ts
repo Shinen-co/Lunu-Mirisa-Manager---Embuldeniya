@@ -314,7 +314,7 @@ export const orders = sqliteTable(
   {
     id: text("id").primaryKey(), // made by the screen, so a double tap saves once
     branchId: text("branch_id"),
-    type: text("type", { enum: ["dine_in", "takeaway", "phone"] }).notNull(),
+    type: text("type", { enum: ["dine_in", "takeaway", "phone", "delivery"] }).notNull(),
     day: text("day").notNull(), // YYYY-MM-DD, Sri Lanka date
     number: integer("number"), // takeaway and phone only
     tableId: text("table_id").references(() => diningTables.id),

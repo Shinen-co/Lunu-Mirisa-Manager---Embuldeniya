@@ -1,6 +1,6 @@
 import { Hono } from "hono"
 import { drizzle } from "drizzle-orm/d1"
-import { and, asc, eq, inArray, sql } from "drizzle-orm"
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm"
 import type { BatchItem } from "drizzle-orm/batch"
 import {
   diningTables,
@@ -15,40 +15,77 @@ import {
 } from "../db/schema"
 import { logAudit } from "../lib/audit"
 import { requireRole, type Actor, type AuthEnv } from "../lib/auth"
+import { consumeDish, restoreDish } from "../lib/consume"
 
 export const orderRoutes = new Hono<AuthEnv>()
 
-const SELL: Role[] = ["owner", "manager", "cashier", "waiter"] // take and change orders
+const SELL: Role[] = ["owner", "manager", "cashier", "waiter"] // dine-in, takeaway, phone
+const DESK: Role[] = ["owner", "manager", "delivery"] // delivery orders (Uber, PickMe...)
+const TOUCH: Role[] = [...SELL, "delivery"] // may add / cancel dishes (see canTouch)
 const CASH: Role[] = ["owner", "manager", "cashier"] // take money, print bills
 const KITCHEN: Role[] = ["owner", "manager", "kitchen"]
-const SCREEN: Role[] = ["owner", "manager", "cashier", "waiter", "kitchen"]
-const LIVE = ["open", "bill_requested", "paid"] as const
+const HANDOVER: Role[] = ["owner", "manager", "cashier", "waiter", "delivery"] // collect ready food
+const SCREEN: Role[] = ["owner", "manager", "cashier", "waiter", "kitchen", "delivery"]
+const LIVE = ["open", "bill_requested", "paid"] as const // "paid" only for old rows
 
 type Db = ReturnType<typeof drizzle>
 type Batch = [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]
 type OrderRow = typeof orders.$inferSelect
 type ItemRow = typeof orderItems.$inferSelect
 type ItemStatus = ItemRow["status"]
-type Fail = { error: string; status: 400 | 403 | 404 | 409 }
+type Fail = { error: string; status: 400 | 403 | 404 | 409; missing?: string[] }
 
 // Today in Sri Lanka (UTC+5:30), so order numbers restart each morning
 const slDay = () => new Date(Date.now() + 5.5 * 3600_000).toISOString().slice(0, 10)
 
 const isLive = (o: OrderRow) => (LIVE as readonly string[]).includes(o.status)
-const canTouch = (actor: Actor, o: OrderRow) => actor.role !== "waiter" || o.waiterId === actor.id
+// A waiter only touches his own tables; the delivery desk only touches delivery orders
+const canTouch = (actor: Actor, o: OrderRow) =>
+  actor.role === "waiter" ? o.waiterId === actor.id : actor.role === "delivery" ? o.type === "delivery" : true
 
-// ---------- Stock (wired to the deduction engine in the next step) ----------
+// ---------- Stock (real deduction, all dishes together or none) ----------
 
-// Takes stock for lines that are being sent to the kitchen. Not connected yet.
-async function takeStock(_db: Db, _actor: Actor, _rows: ItemRow[]): Promise<Fail | null> {
+// Puts back what was taken for these order lines. Safe to call twice.
+async function giveBack(d1: D1Database, actor: Actor, lineKeys: string[]): Promise<void> {
+  for (const key of lineKeys) {
+    try {
+      await restoreDish(d1, actor, key)
+    } catch {
+      // already put back by someone else a moment ago
+    }
+  }
+}
+
+// Takes the ingredients for lines that are being sent to the kitchen. If any dish is short,
+// everything taken so far in this call is put back and nothing is sold.
+async function takeStock(d1: D1Database, actor: Actor, rows: ItemRow[]): Promise<Fail | null> {
+  const taken: string[] = []
+  for (const r of rows) {
+    const res = await consumeDish(d1, actor, {
+      lineKey: r.id,
+      itemId: r.itemId,
+      portionId: r.portionId,
+      qty: r.qty,
+    })
+    if (res.status === "ok") {
+      taken.push(r.id)
+      continue
+    }
+    await giveBack(d1, actor, taken)
+    if (res.status === "short") return { error: "out_of_stock", status: 409, missing: res.missing }
+    if (res.status === "no_recipe") return { error: "no_recipe", status: 409 }
+    // The same line id was used before and its stock was put back: the screen must use new ids
+    if (res.status === "duplicate") return { error: "line_reused", status: 409 }
+    return { error: "bad_dish", status: 400 }
+  }
   return null
 }
-// Gives stock back for a line cancelled before cooking started. Not connected yet.
-async function returnStock(_db: Db, _actor: Actor, _rows: ItemRow[]): Promise<void> {}
 
 // ---------- Checking what the screen sends ----------
 
 type LineIn = { id: string; itemId: string; portionId: string | null; qty: number; note: string | null }
+
+const LINE_ID = /^[A-Za-z0-9-]{8,64}$/ // same rule as the stock engine
 
 function parseLines(value: unknown): LineIn[] | null {
   if (!Array.isArray(value) || value.length > 40) return null
@@ -56,7 +93,7 @@ function parseLines(value: unknown): LineIn[] | null {
   const seen = new Set<string>()
   for (const v of value) {
     const r = v as Record<string, unknown> | null
-    if (!r || typeof r.id !== "string" || !/^[\w-]{8,64}$/.test(r.id) || seen.has(r.id)) return null
+    if (!r || typeof r.id !== "string" || !LINE_ID.test(r.id) || seen.has(r.id)) return null
     if (typeof r.itemId !== "string") return null
     if (r.portionId !== undefined && r.portionId !== null && typeof r.portionId !== "string") return null
     if (typeof r.qty !== "number" || !Number.isInteger(r.qty) || r.qty < 1 || r.qty > 50) return null
@@ -153,24 +190,34 @@ orderRoutes.get("/live", requireRole(SCREEN), async (c) => {
   const actor = c.get("actor")
   const db = drizzle(c.env.DB)
   const today = slDay()
-  const [all, waiters, tables] = await Promise.all([
-    db.select().from(orders),
+  const [rows, waiters, tables] = await Promise.all([
+    db.select().from(orders).where(or(eq(orders.day, today), inArray(orders.status, [...LIVE]))),
     db.select({ id: staff.id, name: staff.name, branchId: staff.branchId }).from(staff)
       .where(and(eq(staff.role, "waiter"), eq(staff.active, true)))
       .orderBy(asc(staff.name)),
     db.select({ id: diningTables.id, name: diningTables.name }).from(diningTables),
   ])
-  // Still running, plus today's takeaway and phone orders that are not finished
-  const live = all.filter((o) => isLive(o) || (o.status === "open" && o.day === today))
-  const ids = live.map((o) => o.id)
-  const items = ids.length
+
+  // Running orders, plus today's takeaway / phone / delivery orders that were paid at once
+  // but whose food is still being made or waiting to be collected
+  const mine = rows.filter((o) => actor.role !== "delivery" || o.type === "delivery")
+  const candidates = mine.filter((o) => isLive(o) || (o.status === "closed" && o.type !== "dine_in"))
+  const ids = candidates.map((o) => o.id)
+  const all = ids.length
     ? await db.select().from(orderItems).where(inArray(orderItems.orderId, ids)).orderBy(asc(orderItems.createdAt))
     : []
+  const open = new Set(candidates.filter(isLive).map((o) => o.id))
+  // For a finished order, only dishes that still need someone are sent
+  const items = all.filter(
+    (i) => open.has(i.orderId) || (i.status !== "cancelled" && i.status !== "served" && !(i.status === "ready" && i.readyAckAt))
+  )
+  const withWork = new Set(items.map((i) => i.orderId))
+  const live = candidates.filter((o) => open.has(o.id) || withWork.has(o.id))
   const tableName = new Map(tables.map((t) => [t.id, t.name]))
 
   const busy = new Map<string, string[]>()
   for (const o of live) {
-    if (o.type === "dine_in" && o.waiterId && o.tableId) {
+    if (o.type === "dine_in" && o.waiterId && o.tableId && isLive(o)) {
       busy.set(o.waiterId, [...(busy.get(o.waiterId) ?? []), tableName.get(o.tableId) ?? "?"])
     }
   }
@@ -187,7 +234,7 @@ orderRoutes.get("/live", requireRole(SCREEN), async (c) => {
       waiterName: o.waiterName,
       phoneLast3: o.phoneLast3,
       status: o.status,
-      note: o.note,
+      note: o.note, // for delivery orders this is the Uber / PickMe order id
       totalCents: o.totalCents,
       paymentMethod: o.paymentMethod,
       createdAt: o.createdAt,
@@ -211,24 +258,32 @@ orderRoutes.get("/live", requireRole(SCREEN), async (c) => {
       preparingAt: i.preparingAt,
       readyAt: i.readyAt,
       readyAckAt: i.readyAckAt,
-      servedAt: i.servedAt,
     })),
     // Every active waiter, with the tables they are on right now (empty = free)
-    waiters: waiters
-      .filter((w) => actor.branchId === null || w.branchId === null || w.branchId === actor.branchId)
-      .map((w) => ({ id: w.id, name: w.name, tables: busy.get(w.id) ?? [] })),
+    waiters:
+      actor.role === "delivery"
+        ? []
+        : waiters
+            .filter((w) => actor.branchId === null || w.branchId === null || w.branchId === actor.branchId)
+            .map((w) => ({ id: w.id, name: w.name, tables: busy.get(w.id) ?? [] })),
   })
 })
 
 // ---------- Start an order ----------
 
-orderRoutes.post("/", requireRole(SELL), async (c) => {
+orderRoutes.post("/", requireRole(TOUCH), async (c) => {
   const actor = c.get("actor")
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
   const id = body?.id
   if (typeof id !== "string" || !/^[\w-]{8,64}$/.test(id)) return c.json({ error: "bad_request" }, 400)
   const type = body?.type
-  if (type !== "dine_in" && type !== "takeaway" && type !== "phone") return c.json({ error: "bad_type" }, 400)
+  if (type !== "dine_in" && type !== "takeaway" && type !== "phone" && type !== "delivery") {
+    return c.json({ error: "bad_type" }, 400)
+  }
+  // Delivery orders belong to the delivery desk; the floor staff do the rest
+  if (type === "delivery" ? !DESK.includes(actor.role) : actor.role === "delivery") {
+    return c.json({ error: "forbidden" }, 403)
+  }
   if (actor.role === "waiter" && type !== "dine_in") return c.json({ error: "forbidden" }, 403)
   const lines = parseLines(body?.lines ?? [])
   if (!lines) return c.json({ error: "bad_lines" }, 400)
@@ -244,6 +299,7 @@ orderRoutes.post("/", requireRole(SELL), async (c) => {
   let waiterName: string | null = null
   let phoneLast3: string | null = null
   let tableLabel = ""
+  let note = typeof body?.note === "string" && body.note.trim() ? body.note.trim().slice(0, 200) : null
 
   if (type === "dine_in") {
     if (typeof body?.tableId !== "string") return c.json({ error: "bad_table" }, 400)
@@ -281,13 +337,17 @@ orderRoutes.post("/", requireRole(SELL), async (c) => {
       }
       phoneLast3 = body.phoneLast3
     }
+    if (type === "delivery") {
+      // The platform's own order id, e.g. "Uber 4F2A" or "PickMe 8841"
+      if (!note || note.length < 2) return c.json({ error: "bad_reference" }, 400)
+      note = note.slice(0, 60)
+    }
   }
 
   const built = await buildLines(db, id, 1, lines, now)
   if (failed(built)) return c.json({ error: built.error }, built.status)
   const total = built.rows.reduce((s, r) => s + r.unitPriceCents * r.qty, 0)
 
-  const note = typeof body?.note === "string" && body.note.trim() ? body.note.trim().slice(0, 200) : null
   const numbered = type !== "dine_in"
   const stmts: BatchItem<"sqlite">[] = []
   if (numbered) {
@@ -325,12 +385,14 @@ orderRoutes.post("/", requireRole(SELL), async (c) => {
   // One statement per dish: the database allows only 100 values in one statement
   for (const r of built.rows) stmts.push(db.insert(orderItems).values(r))
 
-  const noStock = await takeStock(db, actor, built.rows)
-  if (noStock) return c.json({ error: noStock.error }, noStock.status)
+  const noStock = await takeStock(c.env.DB, actor, built.rows)
+  if (noStock) return c.json({ error: noStock.error, missing: noStock.missing }, noStock.status)
 
   try {
     await db.batch(stmts as Batch)
   } catch (e) {
+    // The order was not saved, so the food it would have used goes back on the shelf
+    await giveBack(c.env.DB, actor, built.rows.map((r) => r.id))
     if (String(e).includes("UNIQUE")) return c.json({ error: "table_busy" }, 409)
     throw e
   }
@@ -348,7 +410,7 @@ orderRoutes.post("/", requireRole(SELL), async (c) => {
 
 // ---------- Add more dishes to a running order ----------
 
-orderRoutes.post("/:id/items", requireRole(SELL), async (c) => {
+orderRoutes.post("/:id/items", requireRole(TOUCH), async (c) => {
   const actor = c.get("actor")
   const db = drizzle(c.env.DB)
   const order = await getOrder(db, c.req.param("id"))
@@ -366,36 +428,37 @@ orderRoutes.post("/:id/items", requireRole(SELL), async (c) => {
 
   const built = await buildLines(db, order.id, round, lines, Date.now())
   if (failed(built)) return c.json({ error: built.error }, built.status)
-  const noStock = await takeStock(db, actor, built.rows)
-  if (noStock) return c.json({ error: noStock.error }, noStock.status)
+  const noStock = await takeStock(c.env.DB, actor, built.rows)
+  if (noStock) return c.json({ error: noStock.error, missing: noStock.missing }, noStock.status)
 
   const add = built.rows.reduce((s, r) => s + r.unitPriceCents * r.qty, 0)
   const stmts: BatchItem<"sqlite">[] = built.rows.map((r) => db.insert(orderItems).values(r))
   stmts.push(db.update(orders).set({ totalCents: order.totalCents + add }).where(eq(orders.id, order.id)))
-  await db.batch(stmts as Batch)
+  try {
+    await db.batch(stmts as Batch)
+  } catch (e) {
+    await giveBack(c.env.DB, actor, built.rows.map((r) => r.id))
+    throw e
+  }
   return c.json({ ok: true, round })
 })
 
-// ---------- Kitchen: move dishes along New -> Preparing -> Ready -> Served ----------
+// ---------- Kitchen: move dishes along New -> Preparing -> Ready ----------
+// There is no "served" step. A Ready dish leaves the board when the waiter (or the cashier
+// for takeaway) taps it: that tap is the "ack" call below.
 
 const MOVES: Record<ItemStatus, ItemStatus[]> = {
   new: ["preparing"],
   preparing: ["ready", "new"],
-  ready: ["served", "preparing"],
+  ready: ["preparing"],
   served: [],
   cancelled: [],
 }
 
-orderRoutes.post("/items/status", requireRole(SCREEN), async (c) => {
-  const actor = c.get("actor")
+orderRoutes.post("/items/status", requireRole(KITCHEN), async (c) => {
   const body = (await c.req.json().catch(() => null)) as { ids?: unknown; status?: unknown } | null
   const to = body?.status
-  if (to !== "new" && to !== "preparing" && to !== "ready" && to !== "served") {
-    return c.json({ error: "bad_status" }, 400)
-  }
-  // The kitchen cooks; waiters and the cashier hand the food over
-  const allowed: Role[] = to === "served" ? SCREEN : KITCHEN
-  if (!allowed.includes(actor.role)) return c.json({ error: "forbidden" }, 403)
+  if (to !== "new" && to !== "preparing" && to !== "ready") return c.json({ error: "bad_status" }, 400)
   const ids = Array.isArray(body?.ids) ? body.ids.filter((x): x is string => typeof x === "string") : []
   if (ids.length === 0 || ids.length > 60) return c.json({ error: "bad_request" }, 400)
 
@@ -406,9 +469,8 @@ orderRoutes.post("/items/status", requireRole(SCREEN), async (c) => {
     .select()
     .from(orders)
     .where(inArray(orders.id, [...new Set(rows.map((r) => r.orderId))]))
-  if (parents.some((o) => !isLive(o) && !(o.type !== "dine_in" && o.status === "open"))) {
-    return c.json({ error: "order_closed" }, 409)
-  }
+  // A takeaway that was paid at once is "closed" but its food still has to be cooked
+  if (parents.some((o) => o.status === "cancelled")) return c.json({ error: "order_closed" }, 409)
   if (rows.some((r) => !MOVES[r.status].includes(to))) return c.json({ error: "bad_transition" }, 409)
 
   const now = Date.now()
@@ -417,9 +479,7 @@ orderRoutes.post("/items/status", requireRole(SCREEN), async (c) => {
       ? { status: "new", preparingAt: null, readyAt: null, readyAckAt: null }
       : to === "preparing"
         ? { status: "preparing", preparingAt: now, readyAt: null, readyAckAt: null, seenAt: now }
-        : to === "ready"
-          ? { status: "ready", readyAt: now, readyAckAt: null }
-          : { status: "served", servedAt: now }
+        : { status: "ready", readyAt: now, readyAckAt: null }
   const stmts: BatchItem<"sqlite">[] = []
   // Only rows still in the status we read are changed, so two taps at once cannot clash
   for (const from of new Set(rows.map((r) => r.status))) {
@@ -432,7 +492,8 @@ orderRoutes.post("/items/status", requireRole(SCREEN), async (c) => {
   return c.json({ ok: true })
 })
 
-// Kitchen saw the new dishes (the bell stops) / waiter saw the ready dishes (the ding stops)
+// "seen": the kitchen noticed new dishes (the bell stops).
+// "ready": the waiter / cashier / delivery desk took the food (the ding stops, the dish leaves the board).
 orderRoutes.post("/items/ack", requireRole(SCREEN), async (c) => {
   const actor = c.get("actor")
   const body = (await c.req.json().catch(() => null)) as { ids?: unknown; kind?: unknown } | null
@@ -444,7 +505,11 @@ orderRoutes.post("/items/ack", requireRole(SCREEN), async (c) => {
     if (!KITCHEN.includes(actor.role)) return c.json({ error: "forbidden" }, 403)
     await db.update(orderItems).set({ seenAt: now }).where(and(inArray(orderItems.id, ids), sql`${orderItems.seenAt} IS NULL`))
   } else if (body?.kind === "ready") {
-    await db.update(orderItems).set({ readyAckAt: now }).where(and(inArray(orderItems.id, ids), sql`${orderItems.readyAckAt} IS NULL`))
+    if (!HANDOVER.includes(actor.role)) return c.json({ error: "forbidden" }, 403)
+    await db
+      .update(orderItems)
+      .set({ readyAckAt: now })
+      .where(and(inArray(orderItems.id, ids), eq(orderItems.status, "ready"), sql`${orderItems.readyAckAt} IS NULL`))
   } else {
     return c.json({ error: "bad_request" }, 400)
   }
@@ -453,7 +518,7 @@ orderRoutes.post("/items/ack", requireRole(SCREEN), async (c) => {
 
 // ---------- Cancel one dish (only before the kitchen starts it) ----------
 
-orderRoutes.post("/items/:itemId/cancel", requireRole(SELL), async (c) => {
+orderRoutes.post("/items/:itemId/cancel", requireRole(TOUCH), async (c) => {
   const actor = c.get("actor")
   const db = drizzle(c.env.DB)
   const [item] = await db.select().from(orderItems).where(eq(orderItems.id, c.req.param("itemId"))).limit(1)
@@ -463,7 +528,6 @@ orderRoutes.post("/items/:itemId/cancel", requireRole(SELL), async (c) => {
   if (!canTouch(actor, order)) return c.json({ error: "forbidden" }, 403)
   if (item.status !== "new") return c.json({ error: "already_started" }, 409)
 
-  await returnStock(db, actor, [item])
   const now = Date.now()
   await db.batch([
     db
@@ -475,6 +539,13 @@ orderRoutes.post("/items/:itemId/cancel", requireRole(SELL), async (c) => {
       .set({ totalCents: Math.max(0, order.totalCents - item.unitPriceCents * item.qty) })
       .where(eq(orders.id, order.id)),
   ])
+  // The kitchen may have started it a moment before; stock goes back only if the cancel won
+  const [after] = await db.select().from(orderItems).where(eq(orderItems.id, item.id)).limit(1)
+  if (after?.status !== "cancelled" || after.cancelledAt !== now) {
+    await db.update(orders).set({ totalCents: await totalOf(db, order.id) }).where(eq(orders.id, order.id))
+    return c.json({ error: "already_started" }, 409)
+  }
+  await giveBack(c.env.DB, actor, [item.id])
   await logAudit(db, actor, {
     action: "order.item_cancel",
     targetType: "order",
@@ -486,7 +557,7 @@ orderRoutes.post("/items/:itemId/cancel", requireRole(SELL), async (c) => {
 
 // ---------- Cancel a whole order (nothing may be cooking yet) ----------
 
-orderRoutes.post("/:id/cancel", requireRole(SELL), async (c) => {
+orderRoutes.post("/:id/cancel", requireRole(TOUCH), async (c) => {
   const actor = c.get("actor")
   const db = drizzle(c.env.DB)
   const order = await getOrder(db, c.req.param("id"))
@@ -498,16 +569,34 @@ orderRoutes.post("/:id/cancel", requireRole(SELL), async (c) => {
     return c.json({ error: "already_started" }, 409)
   }
   const now = Date.now()
-  const toGiveBack = items.filter((i) => i.status === "new")
-  await returnStock(db, actor, toGiveBack)
-  const stmts: BatchItem<"sqlite">[] = [
+  await db.batch([
     db
       .update(orderItems)
       .set({ status: "cancelled", cancelledAt: now, cancelledByName: actor.name })
       .where(and(eq(orderItems.orderId, order.id), eq(orderItems.status, "new"))),
     db.update(orders).set({ status: "cancelled", totalCents: 0, closedAt: now }).where(eq(orders.id, order.id)),
-  ]
-  await db.batch(stmts as Batch)
+  ] as Batch)
+
+  // Stock goes back only for the dishes this cancel really cancelled
+  const gone = await db
+    .select()
+    .from(orderItems)
+    .where(and(eq(orderItems.orderId, order.id), eq(orderItems.cancelledAt, now)))
+  await giveBack(c.env.DB, actor, gone.map((i) => i.id))
+
+  // If the kitchen started a dish in the same second, the order stays open
+  const left = await db
+    .select({ id: orderItems.id })
+    .from(orderItems)
+    .where(and(eq(orderItems.orderId, order.id), sql`${orderItems.status} <> 'cancelled'`))
+    .limit(1)
+  if (left.length > 0) {
+    await db
+      .update(orders)
+      .set({ status: "open", closedAt: null, totalCents: await totalOf(db, order.id) })
+      .where(eq(orders.id, order.id))
+    return c.json({ error: "already_started" }, 409)
+  }
   await logAudit(db, actor, {
     action: "order.cancel",
     targetType: "order",
@@ -550,31 +639,33 @@ orderRoutes.post("/:id/bill-printed", requireRole(CASH), async (c) => {
   return c.json({ ok: true })
 })
 
-// Cashier: the money is in. Takeaway and phone orders finish here; a dine-in table
-// stays taken until the waiter presses Done.
-orderRoutes.post("/:id/pay", requireRole(CASH), async (c) => {
+// Cashier: the money is on the counter. The order closes and a dine-in table is free again.
+// Delivery orders are always paid Online; the delivery desk may close its own.
+orderRoutes.post("/:id/pay", requireRole([...CASH, "delivery"]), async (c) => {
   const actor = c.get("actor")
   const body = (await c.req.json().catch(() => null)) as { method?: unknown } | null
-  const method = body?.method
-  if (method !== "cash" && method !== "card" && method !== "other") return c.json({ error: "bad_method" }, 400)
   const db = drizzle(c.env.DB)
   const order = await getOrder(db, c.req.param("id"))
   if (!order) return c.json({ error: "not_found" }, 404)
-  const payable = order.type === "dine_in" ? ["open", "bill_requested"] : ["open"]
-  if (!payable.includes(order.status)) return c.json({ error: "already_paid" }, 409)
+  if (actor.role === "delivery" && order.type !== "delivery") return c.json({ error: "forbidden" }, 403)
+
+  const method = order.type === "delivery" ? "other" : body?.method
+  if (method !== "cash" && method !== "card" && method !== "other") return c.json({ error: "bad_method" }, 400)
+
+  if (order.status === "closed" && order.paidAt) return c.json({ error: "already_paid" }, 409)
+  if (order.status !== "open" && order.status !== "bill_requested") return c.json({ error: "already_paid" }, 409)
   const total = await totalOf(db, order.id)
   if (total <= 0) return c.json({ error: "no_items" }, 409)
   const now = Date.now()
-  const dine = order.type === "dine_in"
   await db
     .update(orders)
     .set({
-      status: dine ? "paid" : "closed",
+      status: "closed",
       totalCents: total,
       paymentMethod: method,
       paidAt: now,
       paidByName: actor.name,
-      closedAt: dine ? null : now,
+      closedAt: now,
     })
     .where(and(eq(orders.id, order.id), inArray(orders.status, ["open", "bill_requested"])))
   await logAudit(db, actor, {
@@ -582,30 +673,7 @@ orderRoutes.post("/:id/pay", requireRole(CASH), async (c) => {
     targetType: "order",
     targetId: order.id,
     targetName: order.number ? `#${order.number}` : (order.waiterName ?? order.type),
-    details: { method, totalCents: total },
+    details: { method, totalCents: total, waiter: order.waiterName },
   })
   return c.json({ ok: true, totalCents: total })
-})
-
-// Waiter (or cashier): the guests left, the table is free again
-orderRoutes.post("/:id/done", requireRole(SELL), async (c) => {
-  const actor = c.get("actor")
-  const db = drizzle(c.env.DB)
-  const order = await getOrder(db, c.req.param("id"))
-  if (!order) return c.json({ error: "not_found" }, 404)
-  if (order.type !== "dine_in") return c.json({ error: "bad_type" }, 400)
-  if (!canTouch(actor, order)) return c.json({ error: "forbidden" }, 403)
-  if (order.status === "closed") return c.json({ ok: true, duplicate: true })
-  if (order.status !== "paid") return c.json({ error: "not_paid" }, 409)
-  await db
-    .update(orders)
-    .set({ status: "closed", closedAt: Date.now() })
-    .where(and(eq(orders.id, order.id), eq(orders.status, "paid")))
-  await logAudit(db, actor, {
-    action: "order.done",
-    targetType: "order",
-    targetId: order.id,
-    targetName: order.waiterName ?? "table",
-  })
-  return c.json({ ok: true })
 })
