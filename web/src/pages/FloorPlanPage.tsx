@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
-import { ArrowLeft, Check, ListOrdered, Pencil, Plus } from "lucide-react"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { ArrowLeft, Check, ListOrdered, Pencil, Plus, RotateCw } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { FloorMap } from "@/components/tables/FloorMap"
 import { FloorDialog } from "@/components/tables/FloorDialogs"
+import { floorPictures } from "@/components/tables/table-style"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -13,7 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui-kit/dialog"
-import { Chip, ChipRow, EmptyState, PageHeader } from "@/components/ui-kit/page"
+import { ChipRow, EmptyState, PageHeader } from "@/components/ui-kit/page"
 import {
   ApiError,
   createTable,
@@ -29,12 +30,18 @@ import { floorErrorText } from "@/lib/error-text"
 import { cn } from "@/lib/utils"
 
 type DialogState = { kind: "floor"; floor: Floor | null } | null
+type OrientationApi = { lock?: (o: string) => Promise<void>; unlock?: () => void }
+const orientation = () => screen.orientation as unknown as OrientationApi | undefined
 
 export default function FloorPlanPage() {
   const { t } = useTranslation()
   const { session, logout } = useAuth()
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const token = session.token
+  // Phones and tablets get the full-screen landscape editor; computers keep the normal page
+  const touch = window.matchMedia("(pointer: coarse)").matches
+  const [portrait, setPortrait] = useState(false)
   const [floorId, setFloorId] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [dialog, setDialog] = useState<DialogState>(null)
@@ -47,6 +54,32 @@ export default function FloorPlanPage() {
   useEffect(() => {
     if (query.error instanceof ApiError && query.error.status === 401) logout()
   }, [query.error, logout])
+
+  // Touch devices: go full screen and turn sideways; undo it when leaving
+  useEffect(() => {
+    if (!touch) return
+    const mq = window.matchMedia("(orientation: portrait)")
+    const on = () => setPortrait(mq.matches)
+    on()
+    mq.addEventListener("change", on)
+    void (async () => {
+      try {
+        await document.documentElement.requestFullscreen?.()
+        await orientation()?.lock?.("landscape")
+      } catch {
+        /* some browsers refuse; the editor and the rotate hint still work */
+      }
+    })()
+    return () => {
+      mq.removeEventListener("change", on)
+      try {
+        orientation()?.unlock?.()
+      } catch {
+        /* ignore */
+      }
+      if (document.fullscreenElement) document.exitFullscreen()?.catch(() => undefined)
+    }
+  }, [touch])
 
   const floors = query.data?.floors ?? []
   const activeFloors = floors.filter((f) => f.active)
@@ -110,123 +143,69 @@ export default function FloorPlanPage() {
     },
   })
 
-  return (
-    <div className="w-full space-y-4">
-      <div>
-        <Link
-          to="/settings"
-          className="mb-1 flex w-fit items-center gap-1 text-sm font-medium text-red-600"
-        >
-          <ArrowLeft className="size-4" />
-          {t("nav.settings")}
-        </Link>
-        <PageHeader
-          title={t("nav.floorPlan")}
-          subtitle={t("floorPlan.hint")}
-          actions={
-            <div className="flex gap-2">
-              <Button
-                variant="outline"
-                className="h-10 rounded-full px-3.5 sm:px-4"
-                aria-label={t("floorPlan.renumber", { defaultValue: "Auto-number" })}
-                disabled={!current || shown.length === 0}
-                onClick={() => setRenumberOpen(true)}
-              >
-                <ListOrdered className="size-4" />
-                <span className="hidden sm:inline">
-                  {t("floorPlan.renumber", { defaultValue: "Auto-number" })}
-                </span>
-              </Button>
-              <Button
-                className="h-10 rounded-full bg-red-600 px-3.5 text-white hover:bg-red-700 sm:px-5"
-                aria-label={t("floorPlan.addTable")}
-                disabled={!current || !current.active || add.isPending}
-                onClick={() => add.mutate()}
-              >
-                <Plus className="size-4" />
-                <span className="hidden sm:inline">{t("floorPlan.addTable")}</span>
-              </Button>
-              <Button
-                asChild
-                className="h-10 rounded-full bg-neutral-900 px-4 text-white hover:bg-neutral-800 sm:px-5"
-              >
-                <Link to="/tables">
-                  <Check className="size-4" />
-                  {t("floorPlan.saveBack", { defaultValue: "Save" })}
-                </Link>
-              </Button>
-            </div>
-          }
-        />
-      </div>
+  const map = current && (
+    <FloorMap
+      key={current.id}
+      floor={current}
+      tables={shown}
+      mode="edit"
+      selectedId={selectedId}
+      reservedHeight={touch ? "0px" : "19rem"}
+      onMove={onMove}
+      onTap={(tb) => setSelectedId(tb.id)}
+      onBackgroundTap={() => setSelectedId(null)}
+      onDelete={(tb) => setDeleteId(tb.id)}
+    />
+  )
 
-      {error && <p className="text-sm text-red-600">{error}</p>}
-      {query.isPending && <p className="text-neutral-500">…</p>}
-      {query.isError && (
-        <div className="space-y-3">
-          <p className="text-sm text-red-600">
-            {t("floorPlan.errors.generic")} ({query.error.message})
-          </p>
-          <Button variant="outline" onClick={() => query.refetch()}>
-            {t("login.retry")}
-          </Button>
-        </div>
-      )}
-
-      {query.isSuccess && (
-        <>
-          <ChipRow>
-            {floors.map((f) => (
-              <Chip
-                key={f.id}
-                active={f.id === current?.id}
-                onClick={() => {
-                  setFloorId(f.id)
-                  setSelectedId(null)
-                }}
-              >
-                <span className={cn(!f.active && "opacity-50")}>{f.name}</span>
-              </Chip>
-            ))}
-            <button
-              type="button"
-              onClick={() => setDialog({ kind: "floor", floor: null })}
-              className="flex shrink-0 items-center gap-1 rounded-full border border-dashed border-neutral-300 px-3.5 py-2 text-sm font-medium text-neutral-500"
-            >
-              <Plus className="size-4" />
-              {t("floorPlan.addFloor")}
-            </button>
-            {current && (
-              <button
-                type="button"
-                aria-label={t("floorPlan.editFloor")}
-                onClick={() => setDialog({ kind: "floor", floor: current })}
-                className="shrink-0 rounded-full p-2 text-neutral-400 hover:bg-white hover:text-neutral-700"
-              >
-                <Pencil className="size-4" />
-              </button>
+  // Both tabs white; the selected one is red with a white border (same as the Tables page)
+  const floorChips = (
+    <ChipRow>
+      {floors.map((f) => {
+        const on = f.id === current?.id
+        return (
+          <button
+            key={f.id}
+            type="button"
+            onClick={() => {
+              setFloorId(f.id)
+              setSelectedId(null)
+            }}
+            className={cn(
+              "m-[3px] flex shrink-0 touch-manipulation items-center gap-2 rounded-full border-2 px-4 py-1.5 text-sm font-semibold transition-colors",
+              on
+                ? "border-white bg-red-600 text-white shadow-md ring-2 ring-red-600"
+                : "border-black/10 bg-white text-neutral-900 shadow-sm",
+              !f.active && "opacity-60"
             )}
-          </ChipRow>
-
-          {!current && <EmptyState>{t("tables.emptyBoss")}</EmptyState>}
-
-          {current && (
-            <FloorMap
-              key={current.id}
-              floor={current}
-              tables={shown}
-              mode="edit"
-              selectedId={selectedId}
-              reservedHeight="19rem"
-              onMove={onMove}
-              onTap={(tb) => setSelectedId(tb.id)}
-              onBackgroundTap={() => setSelectedId(null)}
-              onDelete={(tb) => setDeleteId(tb.id)}
-            />
-          )}
-        </>
+          >
+            {f.name}
+          </button>
+        )
+      })}
+      <button
+        type="button"
+        aria-label={t("floorPlan.addFloor")}
+        onClick={() => setDialog({ kind: "floor", floor: null })}
+        className="m-[3px] grid size-9 shrink-0 touch-manipulation place-items-center rounded-full bg-white/90 text-neutral-700 shadow-sm"
+      >
+        <Plus className="size-4" />
+      </button>
+      {current && (
+        <button
+          type="button"
+          aria-label={t("floorPlan.editFloor")}
+          onClick={() => setDialog({ kind: "floor", floor: current })}
+          className="m-[3px] grid size-9 shrink-0 touch-manipulation place-items-center rounded-full bg-white/90 text-neutral-700 shadow-sm"
+        >
+          <Pencil className="size-4" />
+        </button>
       )}
+    </ChipRow>
+  )
 
+  const dialogs = (
+    <>
       {dialog?.kind === "floor" && (
         <FloorDialog token={token} floor={dialog.floor} onClose={() => setDialog(null)} />
       )}
@@ -321,6 +300,159 @@ export default function FloorPlanPage() {
           </DialogContent>
         </Dialog>
       )}
+    </>
+  )
+
+  // ---------- Phone / tablet: full-screen landscape editor ----------
+  if (touch) {
+    return (
+      <div className="fixed inset-0 z-[45] overflow-hidden bg-neutral-950">
+        {current && (
+          <div
+            aria-hidden
+            className="absolute inset-0 scale-125 bg-cover bg-center opacity-50 blur-2xl"
+            style={{
+              backgroundImage: `url(${import.meta.env.BASE_URL}${floorPictures(current).tiny})`,
+            }}
+          />
+        )}
+        <div className="absolute inset-0 flex items-center justify-center">
+          {query.isSuccess && map}
+          {query.isSuccess && !current && (
+            <EmptyState>{t("tables.emptyBoss")}</EmptyState>
+          )}
+        </div>
+
+        <div className="absolute inset-x-0 top-0 z-10 flex items-start justify-between gap-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))]">
+          <div className="min-w-0 flex-1">{query.isSuccess && floorChips}</div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              variant="secondary"
+              size="icon"
+              className="size-10 rounded-full shadow-md"
+              aria-label={t("floorPlan.renumber", { defaultValue: "Auto-number" })}
+              disabled={!current || shown.length === 0}
+              onClick={() => setRenumberOpen(true)}
+            >
+              <ListOrdered className="size-4" />
+            </Button>
+            <Button
+              size="icon"
+              className="size-10 rounded-full bg-red-600 text-white shadow-md hover:bg-red-700"
+              aria-label={t("floorPlan.addTable")}
+              disabled={!current || !current.active || add.isPending}
+              onClick={() => add.mutate()}
+            >
+              <Plus className="size-5" />
+            </Button>
+            <Button
+              className="h-10 rounded-full bg-white px-4 font-semibold text-neutral-900 shadow-md hover:bg-neutral-100"
+              onClick={() => navigate({ to: "/tables" })}
+            >
+              <Check className="size-4" />
+              {t("floorPlan.saveBack", { defaultValue: "Save" })}
+            </Button>
+          </div>
+        </div>
+
+        {error && (
+          <p className="absolute inset-x-0 bottom-3 z-10 mx-auto w-fit max-w-[90%] rounded-full bg-black/70 px-4 py-2 text-sm text-red-300">
+            {error}
+          </p>
+        )}
+        {query.isError && (
+          <div className="absolute inset-0 z-10 grid place-items-center">
+            <Button variant="secondary" onClick={() => query.refetch()}>
+              {t("login.retry")}
+            </Button>
+          </div>
+        )}
+        {portrait && (
+          <div className="absolute inset-x-0 bottom-14 z-10 flex justify-center px-4">
+            <div className="flex items-center gap-2 rounded-full bg-black/70 px-4 py-2 text-sm text-white">
+              <RotateCw className="size-4" />
+              {t("tables.rotate", { defaultValue: "Turn your device sideways for a bigger map" })}
+            </div>
+          </div>
+        )}
+        {dialogs}
+      </div>
+    )
+  }
+
+  // ---------- Computer: normal page ----------
+  return (
+    <div className="w-full space-y-4">
+      <div>
+        <Link
+          to="/settings"
+          className="mb-1 flex w-fit items-center gap-1 text-sm font-medium text-red-600"
+        >
+          <ArrowLeft className="size-4" />
+          {t("nav.settings")}
+        </Link>
+        <PageHeader
+          title={t("nav.floorPlan")}
+          subtitle={t("floorPlan.hint")}
+          actions={
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                className="h-10 rounded-full px-3.5 sm:px-4"
+                aria-label={t("floorPlan.renumber", { defaultValue: "Auto-number" })}
+                disabled={!current || shown.length === 0}
+                onClick={() => setRenumberOpen(true)}
+              >
+                <ListOrdered className="size-4" />
+                <span className="hidden sm:inline">
+                  {t("floorPlan.renumber", { defaultValue: "Auto-number" })}
+                </span>
+              </Button>
+              <Button
+                className="h-10 rounded-full bg-red-600 px-3.5 text-white hover:bg-red-700 sm:px-5"
+                aria-label={t("floorPlan.addTable")}
+                disabled={!current || !current.active || add.isPending}
+                onClick={() => add.mutate()}
+              >
+                <Plus className="size-4" />
+                <span className="hidden sm:inline">{t("floorPlan.addTable")}</span>
+              </Button>
+              <Button
+                asChild
+                className="h-10 rounded-full bg-neutral-900 px-4 text-white hover:bg-neutral-800 sm:px-5"
+              >
+                <Link to="/tables">
+                  <Check className="size-4" />
+                  {t("floorPlan.saveBack", { defaultValue: "Save" })}
+                </Link>
+              </Button>
+            </div>
+          }
+        />
+      </div>
+
+      {error && <p className="text-sm text-red-600">{error}</p>}
+      {query.isPending && <p className="text-neutral-500">…</p>}
+      {query.isError && (
+        <div className="space-y-3">
+          <p className="text-sm text-red-600">
+            {t("floorPlan.errors.generic")} ({query.error.message})
+          </p>
+          <Button variant="outline" onClick={() => query.refetch()}>
+            {t("login.retry")}
+          </Button>
+        </div>
+      )}
+
+      {query.isSuccess && (
+        <>
+          {floorChips}
+          {!current && <EmptyState>{t("tables.emptyBoss")}</EmptyState>}
+          {map}
+        </>
+      )}
+
+      {dialogs}
     </div>
   )
 }
