@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "deploy": "wrangler deploy",
+        "db:sync": "wrangler d1 migrations apply lunumirisa-dev --local && wrangler d1 migrations apply lunumirisa-dev --remote",
     "dev": "wrangler dev",
     "start": "wrangler dev",
     "test": "vitest",

@@ -70,18 +70,34 @@ async function freeSpot(db: Db, floorId: string) {
   return { x: 500, y: 500 }
 }
 
-// Is anyone using this table right now? Orders and reservations don't exist yet, so every table
-// is free for now. When they are built, THIS ONE function starts returning "occupied" or
-// "reserved", and delete / hide are blocked everywhere automatically. (Test v)
-async function tableUsage(db: Db, tableId: string): Promise<"free" | "occupied" | "reserved"> {
-  const rows = await db
-    .select({ id: orders.id })
-    .from(orders)
-    .where(and(eq(orders.tableId, tableId), inArray(orders.status, ["open", "bill_requested", "paid"])))
-    .limit(1)
-  return rows.length > 0 ? "occupied" : "free"
+// Which tables have a running dine-in order. If this lookup fails, log the real error and
+// show every table as free, so the map still loads (the error shows in `npx wrangler tail`).
+async function runningTables(db: Db) {
+  try {
+    return await db
+      .select({ tableId: orders.tableId, status: orders.status })
+      .from(orders)
+      .where(and(eq(orders.type, "dine_in"), inArray(orders.status, ["open", "bill_requested", "paid"])))
+  } catch (err) {
+    console.error("floor: orders lookup failed", err)
+    return []
+  }
 }
 
+// Is anyone using this table right now? (reservations are not built yet)
+async function tableUsage(db: Db, tableId: string): Promise<"free" | "occupied" | "reserved"> {
+  try {
+    const rows = await db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(and(eq(orders.tableId, tableId), inArray(orders.status, ["open", "bill_requested", "paid"])))
+      .limit(1)
+    return rows.length > 0 ? "occupied" : "free"
+  } catch (err) {
+    console.error("floor: table usage lookup failed", err)
+    return "free"
+  }
+}
 // ---------- Read ----------
 
 // Floors and tables. Owner and manager also see hidden ones.
@@ -92,10 +108,7 @@ floorRoutes.get("/", requireRole(FLOOR_STAFF), async (c) => {
     const [fl, tb, running] = await Promise.all([
     db.select().from(floors).orderBy(asc(floors.sortOrder), asc(floors.name)),
     db.select().from(diningTables),
-    db
-      .select({ tableId: orders.tableId, status: orders.status })
-      .from(orders)
-      .where(and(eq(orders.type, "dine_in"), inArray(orders.status, ["open", "bill_requested", "paid"]))),
+        runningTables(db),
   ])
   // A table with a running order is red; once the bill is asked for it turns amber
   const inUse = new Map<string, "occupied" | "bill">()

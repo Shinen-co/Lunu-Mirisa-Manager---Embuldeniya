@@ -23,8 +23,10 @@ const icons: Record<Role, LucideIcon> = {
   kitchen: CookingPot,
   delivery: Bike,
 }
-
+// Shared desk logins: one PIN for everyone on it, so no person's name is ever shown
+const SHARED_ROLES: Role[] = ["cashier", "kitchen", "delivery"]
 type Props = {
+
   staff: ApiStaff[]
   onSelect: (s: ApiStaff) => void
 }
@@ -123,7 +125,7 @@ export default function RoleGrid({ staff, onSelect }: Props) {
                   {t("login.people", { defaultValue: "{{n}} people", n: people.length })}
                 </span>
               ) : (
-                people[0].name.toLowerCase() !== r && (
+                !SHARED_ROLES.includes(r) && people[0].name.toLowerCase() !== r && (
                   <span className="text-xs text-neutral-500">{people[0].name}</span>
                 )
               )}

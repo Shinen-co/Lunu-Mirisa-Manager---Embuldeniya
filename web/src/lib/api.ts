@@ -32,6 +32,7 @@ export type SessionUser = {
   name: string
   role: Role
   branchId: string | null
+  pinIsDefault?: boolean
 }
 
 export type Session = { token: string; user: SessionUser }
@@ -272,6 +273,8 @@ export type StockMovement = {
   qtyDelta: number
   valueDelta: number
   note: string | null
+    pinIsDefault: boolean
+  pinChangedAt: number | null
   actorName: string
   qtyAfter: number
 }
@@ -637,3 +640,261 @@ export const deleteTable = (token: string, id: string) =>
 
 export const renumberTables = (token: string) =>
   authed<{ ok: true; changed: number }>(token, "/api/floor/renumber", {})
+
+// ---------- Team and salaries ----------
+
+export type PayType = "monthly" | "daily" | "hourly"
+
+export type TeamPerson = {
+  id: string // employee id, or "staff:<id>" for an app user with no pay profile yet
+  employeeId: string | null
+  staffId: string | null
+    linked: boolean // has an app login
+  archivedAt: number | null // when a pay-only person was moved to Archived
+  configured: boolean
+  name: string
+  role: Role | null
+  active: boolean
+  canManage: boolean
+  isSelf: boolean
+  jobTitle: string | null
+  phone: string | null
+  payType: PayType | null
+  rateCents: number | null
+  startDate: string | null
+  joinedOn: string | null
+  note: string | null
+  pinIsDefault: boolean
+  pinChangedAt: number | null
+}
+
+export type SalaryAdvance = {
+  id: string
+  givenOn: string
+  amountCents: number
+  note: string | null
+}
+
+export type SalaryPayment = {
+  id: string
+  paidOn: string
+  earnedCents: number
+  adjustmentCents: number
+  advancesCents: number
+  netCents: number
+  method: "cash" | "bank" | "other"
+  note: string | null
+}
+
+export type SalaryPerson = {
+  id: string
+  name: string
+  role: Role | null
+  jobTitle: string | null
+  phone: string | null
+  joinedOn: string | null
+  active: boolean
+  configured: boolean
+  payType: PayType
+  rateCents: number
+  workQtyX100: number
+  earnedCents: number
+  advances: SalaryAdvance[]
+  advancesCents: number
+  dueCents: number
+    advancesExceedPay: boolean
+  todayQtyX100: number // what is logged for today (daily and hourly people)
+  payment: SalaryPayment | null
+}
+
+export type TeamSettings = {
+  cycleStartDay: number
+  payDay: number
+  maxAdvancePct: number
+}
+
+export type SalaryMonth = {
+  month: string
+  currentMonth: string
+  period: { start: string; end: string }
+  settings: TeamSettings
+  summary: {
+    earnedCents: number
+    advancesCents: number
+    paidCents: number
+    dueCents: number
+  }
+  people: SalaryPerson[]
+}
+
+export type PayHistoryEntry = {
+  id: string
+  month: string
+  paidOn: string
+  earnedCents: number
+  adjustmentCents: number
+  advancesCents: number
+  netCents: number
+  method: "cash" | "bank" | "other"
+  note: string | null
+  status: "active" | "void"
+  createdByName: string
+  voidReason: string | null
+}
+
+export type PersonProfile = {
+  name: string
+  role: Role | null
+  phone: string | null
+  jobTitle: string | null
+  payType: PayType
+  rateCents: number
+  joinedOn: string
+  active: boolean
+  month: string
+  period: { start: string; end: string }
+  work: { workedOn: string; qtyX100: number }[]
+  advances: {
+    id: string
+    givenOn: string
+    forMonth: string
+    amountCents: number
+    note: string | null
+    status: "active" | "void"
+  }[]
+  payments: PayHistoryEntry[]
+}
+
+export type WorkLog = {
+  period: { start: string; end: string }
+  entries: { workedOn: string; qtyX100: number }[]
+}
+
+export type PersonInput = {
+  name?: string
+  jobTitle?: string | null
+  phone?: string | null
+  note?: string | null
+  payType?: PayType
+  rateCents?: number
+  startDate?: string | null
+  active?: boolean
+}
+
+export const listTeam = (token: string) => authed<TeamPerson[]>(token, "/api/team/people")
+
+export const createTeamPerson = (token: string, input: PersonInput) =>
+  authed<{ id: string }>(token, "/api/team/people", input)
+
+export const updateTeamPerson = (token: string, id: string, input: PersonInput) =>
+  authed<{ ok: true }>(token, `/api/team/people/${encodeURIComponent(id)}/update`, input)
+
+export const getPersonProfile = (token: string, id: string, month?: string) =>
+  authed<PersonProfile>(
+    token,
+    `/api/team/people/${encodeURIComponent(id)}/profile${month ? `?month=${month}` : ""}`
+  )
+
+export const getSalaries = (token: string, month?: string) =>
+  authed<SalaryMonth>(token, `/api/team/salaries${month ? `?month=${month}` : ""}`)
+
+export const getTeamSettings = (token: string) =>
+  authed<TeamSettings>(token, "/api/team/settings")
+
+export const saveTeamSettings = (token: string, input: Partial<TeamSettings>) =>
+  authed<{ ok: true }>(token, "/api/team/settings", input)
+
+export const getWorkLog = (token: string, employeeId: string, month: string) =>
+  authed<WorkLog>(
+    token,
+    `/api/team/work?employeeId=${encodeURIComponent(employeeId)}&month=${month}`
+  )
+
+// Older screens only need the list of days
+export const getWork = async (token: string, employeeId: string, month: string) =>
+  (await getWorkLog(token, employeeId, month)).entries
+
+export const saveWork = (
+  token: string,
+  input: { employeeId: string; workedOn: string; qtyX100: number }
+) => authed<{ ok: true }>(token, "/api/team/work", input)
+
+export const createAdvance = (
+  token: string,
+  input: {
+    id: string
+    employeeId: string
+    amountCents: number
+    givenOn?: string
+    forMonth?: string
+    note?: string
+  }
+) => authed<{ id: string }>(token, "/api/team/advances", input)
+
+export const voidAdvance = (token: string, id: string) =>
+  authed<{ ok: true }>(token, `/api/team/advances/${id}/void`, {})
+
+export const payPerson = (
+  token: string,
+  input: {
+    id: string
+    employeeId: string
+    month: string
+    paidOn?: string
+    adjustmentCents?: number
+    method?: "cash" | "bank" | "other"
+    note?: string
+  }
+) => authed<{ id: string; netCents: number }>(token, "/api/team/payments", input)
+
+export const voidPayment = (token: string, id: string, reason?: string) =>
+  authed<{ ok: true }>(token, `/api/team/payments/${id}/void`, { reason })
+
+export const getPayHistory = (token: string, employeeId: string) =>
+  authed<PayHistoryEntry[]>(
+    token,
+    `/api/team/history?employeeId=${encodeURIComponent(employeeId)}`
+  )
+
+
+
+
+  // ---------- Salary records ----------
+
+export type RecordPayment = {
+  id: string
+  employeeId: string
+  name: string
+  role: Role | null
+  jobTitle: string | null
+  phone: string | null
+  joinedOn: string | null
+  payType: PayType
+  rateCents: number
+  workQtyX100: number
+  paidOn: string
+  method: "cash" | "bank" | "other"
+  note: string | null
+  createdByName: string
+  earnedCents: number
+  adjustmentCents: number
+  advancesCents: number
+  netCents: number
+  advances: { givenOn: string; amountCents: number; note: string | null }[]
+}
+
+export type RecordMonth = {
+  month: string
+  period: { start: string; end: string }
+  totals: { paidCents: number; earnedCents: number; advancesCents: number; count: number }
+  payments: RecordPayment[]
+}
+
+export const getRecords = (token: string, months = 6) =>
+  authed<{ months: RecordMonth[] }>(token, `/api/team/records?months=${months}`)
+
+
+// ---------- Change my own PIN ----------
+
+export const changeMyPin = (token: string, pin: string) =>
+  authed<{ ok: true }>(token, "/api/me/pin", { pin })

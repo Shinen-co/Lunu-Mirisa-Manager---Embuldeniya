@@ -55,3 +55,16 @@ export function floorErrorText(t: TFunction, err: unknown): string {
   const code = err instanceof ApiError ? err.code : "generic"
   return t(`floorPlan.errors.${code}`, { defaultValue: t("floorPlan.errors.generic") })
 }
+
+
+export function teamErrorText(t: TFunction, err: unknown): string {
+  const code = err instanceof ApiError ? err.code : "generic"
+  const text = t(`team.errors.${code}`, {
+    defaultValue: t(`tm.errors.${code}`, { defaultValue: t("team.errors.generic") }),
+  })
+  // Unknown failures also show a short code, so the real cause is easy to find
+  if (err instanceof ApiError && (code === "generic" || code === "network")) {
+    return `${text} (${code} ${err.status})`
+  }
+  return text
+}

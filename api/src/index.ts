@@ -4,18 +4,19 @@ import { sign, verify } from "hono/jwt"
 import { drizzle } from "drizzle-orm/d1"
 import { and, count, eq, gt, isNull, lt, or } from "drizzle-orm"
 import { loginAttempts, staff } from "./db/schema"
-import { verifyPin } from "./lib/pin"
-import { PIN_LENGTH } from "./lib/roles"
+import { hashPin, randomSaltHex, verifyPin } from "./lib/pin"
+import { PIN_LENGTH, STATION_ROLES } from "./lib/roles"
 import { auditRoutes } from "./routes/audit"
 import { floorRoutes } from "./routes/floor"
 import { menuRoutes } from "./routes/menu"
 import { orderRoutes } from "./routes/orders"
-
+import { logAudit } from "./lib/audit"
 import { recipeRoutes } from "./routes/recipes"
 import { restockRoutes } from "./routes/restock"
 import { stockRoutes } from "./routes/stock"
 import { wastageRoutes } from "./routes/wastage"
 import { staffRoutes } from "./routes/staff"
+import { teamRoutes } from "./routes/team"
 
 type Bindings = {
   DB: D1Database
@@ -46,6 +47,9 @@ app.get("/api/health", (c) => c.json({ ok: true }))
 
 // Staff management (owner and manager only)
 app.route("/api/staff", staffRoutes)
+
+// Team and salaries: people, advances, days worked, salary payments (owner and manager)
+app.route("/api/team", teamRoutes)
 
 // Audit log (owner only)
 app.route("/api/audit", auditRoutes)
@@ -123,34 +127,33 @@ app.post("/api/login", async (c) => {
   const now = Date.now()
   const windowStart = now - WINDOW_MINUTES * 60_000
 
-  // 1. Too many wrong PINs from this network, or from this device?
-  const [net] = await db
-    .select({ n: count() })
-    .from(loginAttempts)
-    .where(and(eq(loginAttempts.ip, ip), gt(loginAttempts.createdAt, windowStart)))
-  if ((net?.n ?? 0) >= NETWORK_MAX_FAILS) {
-    return c.json({ error: "too_many", retryAfterSeconds: WINDOW_MINUTES * 60 }, 429)
-  }
-  if (deviceId) {
-    const [dev] = await db
+
+
+
+  // 1. Ask the database three things at once (one trip, not three):
+  //    wrong PINs from this network, wrong PINs from this device, and the person logging in.
+  const [netRows, devRows, userRows] = await Promise.all([
+    db
       .select({ n: count() })
       .from(loginAttempts)
-      .where(
-        and(
-          eq(loginAttempts.deviceId, deviceId),
-          gt(loginAttempts.createdAt, windowStart)
-        )
-      )
-    if ((dev?.n ?? 0) >= DEVICE_MAX_FAILS) {
-      return c.json({ error: "too_many", retryAfterSeconds: WINDOW_MINUTES * 60 }, 429)
-    }
+      .where(and(eq(loginAttempts.ip, ip), gt(loginAttempts.createdAt, windowStart))),
+    deviceId
+      ? db
+          .select({ n: count() })
+          .from(loginAttempts)
+          .where(
+            and(eq(loginAttempts.deviceId, deviceId), gt(loginAttempts.createdAt, windowStart))
+          )
+      : Promise.resolve([{ n: 0 }]),
+    db.select().from(staff).where(eq(staff.id, staffId)).limit(1),
+  ])
+  if (
+    (netRows[0]?.n ?? 0) >= NETWORK_MAX_FAILS ||
+    (devRows[0]?.n ?? 0) >= DEVICE_MAX_FAILS
+  ) {
+    return c.json({ error: "too_many", retryAfterSeconds: WINDOW_MINUTES * 60 }, 429)
   }
-
-  const [user] = await db
-    .select()
-    .from(staff)
-    .where(eq(staff.id, staffId))
-    .limit(1)
+  const user = userRows[0]
   if (!user || !user.active) return c.json({ error: "invalid" }, 401)
 
   // The PIN must have the right length for this role (the app always sends it right)
@@ -212,8 +215,60 @@ app.post("/api/login", async (c) => {
   )
   return c.json({
     token,
-    user: { id: user.id, name: user.name, role: user.role, branchId: user.branchId },
+        user: {
+      id: user.id,
+      name: user.name,
+      role: user.role,
+      branchId: user.branchId,
+      pinIsDefault: user.pinIsDefault,
+    },
   })
+})
+
+
+// A person changes their own PIN. The app first logs them in with the current PIN
+// (so every wrong-PIN limit applies), then sends the new PIN here with that session.
+app.post("/api/me/pin", async (c) => {
+  const auth = c.req.header("Authorization") ?? ""
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : ""
+  let sub = ""
+  try {
+    const payload = await verify(token, c.env.JWT_SECRET, "HS256")
+    sub = String(payload.sub ?? "")
+  } catch {
+    return c.json({ error: "unauthorized" }, 401)
+  }
+  const body = (await c.req.json().catch(() => null)) as { pin?: unknown } | null
+  const db = drizzle(c.env.DB)
+  const [user] = await db.select().from(staff).where(eq(staff.id, sub)).limit(1)
+  if (!user || !user.active) return c.json({ error: "unauthorized" }, 401)
+  if (STATION_ROLES.includes(user.role)) return c.json({ error: "station_login" }, 403)
+
+  const pin = typeof body?.pin === "string" ? body.pin : ""
+  if (!/^\d+$/.test(pin) || pin.length !== PIN_LENGTH[user.role]) {
+    return c.json({ error: "bad_pin" }, 400)
+  }
+
+
+  const pinSalt = randomSaltHex()
+  const pinHash = await hashPin(pin, pinSalt, c.env.PIN_PEPPER)
+  await db
+    .update(staff)
+        .set({
+      pinSalt,
+      pinHash,
+      failedAttempts: 0,
+      lockedUntil: null,
+      pinIsDefault: false,
+      pinChangedAt: Date.now(),
+    })
+    .where(eq(staff.id, user.id))
+  await logAudit(
+    db,
+    { id: user.id, name: user.name, role: user.role, branchId: user.branchId },
+    { action: "staff.change_pin", targetType: "staff", targetId: user.id, targetName: user.name }
+  )
+  return c.json({ ok: true })
 })
 
 app.get("/api/me", async (c) => {

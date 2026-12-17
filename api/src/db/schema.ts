@@ -22,6 +22,9 @@ export const staff = sqliteTable("staff", {
   role: text("role", { enum: roles }).notNull(),
   pinHash: text("pin_hash").notNull(),
   pinSalt: text("pin_salt").notNull(),
+    // True while a waiter still has the starting PIN. The PIN itself is never stored.
+  pinIsDefault: integer("pin_is_default", { mode: "boolean" }).notNull().default(false),
+  pinChangedAt: integer("pin_changed_at"),
   active: integer("active", { mode: "boolean" }).notNull().default(true),
   failedAttempts: integer("failed_attempts").notNull().default(0),
   lockedUntil: integer("locked_until", { mode: "timestamp_ms" }),
@@ -392,3 +395,123 @@ export const orderCounters = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.day, t.type] })]
 )
+
+
+
+
+
+// ---------- Team and salaries ----------
+// Money is in cents (LKR x 100), like everywhere else.
+
+// One row per person who is paid. Linked people also have a login in "staff";
+// pay-only people (cleaner, dishwasher...) have staff_id empty and no PIN.
+export const employees = sqliteTable("employees", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  staffId: text("staff_id")
+    .unique()
+    .references(() => staff.id),
+  name: text("name").notNull(), // pay-only people; linked people use the staff name
+  jobTitle: text("job_title"), // pay-only people, e.g. "Cleaner"
+  phone: text("phone"),
+  payType: text("pay_type", { enum: ["monthly", "daily", "hourly"] })
+    .notNull()
+    .default("monthly"),
+  rateCents: integer("rate_cents").notNull().default(0), // per month, per day or per hour
+  startDate: text("start_date"), // YYYY-MM-DD
+  note: text("note"),
+  active: integer("active", { mode: "boolean" }).notNull().default(true),
+  createdAt: integer("created_at")
+    .notNull()
+    .$defaultFn(() => Date.now()),
+})
+
+// Money given before pay day. It is taken off the pay of the month in for_month.
+export const salaryAdvances = sqliteTable(
+  "salary_advances",
+  {
+    id: text("id").primaryKey(), // made by the screen, so a double tap saves once
+    employeeId: text("employee_id")
+      .notNull()
+      .references(() => employees.id),
+    givenOn: text("given_on").notNull(), // YYYY-MM-DD
+    forMonth: text("for_month").notNull(), // YYYY-MM it is taken off
+    amountCents: integer("amount_cents").notNull(),
+    note: text("note"),
+    status: text("status", { enum: ["active", "void"] })
+      .notNull()
+      .default("active"),
+    createdAt: integer("created_at").notNull(),
+    createdById: text("created_by_id").notNull(),
+    createdByName: text("created_by_name").notNull(),
+    voidedAt: integer("voided_at"),
+    voidedByName: text("voided_by_name"),
+  },
+  (t) => [index("salary_advances_month_idx").on(t.forMonth, t.employeeId)]
+)
+
+// Days or hours worked by daily and hourly people. One row per person per date.
+// qty_x100: 1 day = 100, half a day = 50, 8.5 hours = 850.
+export const employeeWork = sqliteTable(
+  "employee_work",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    employeeId: text("employee_id")
+      .notNull()
+      .references(() => employees.id),
+    workedOn: text("worked_on").notNull(), // YYYY-MM-DD
+    qtyX100: integer("qty_x100").notNull(),
+    createdAt: integer("created_at").notNull(),
+    createdByName: text("created_by_name").notNull(),
+  },
+  (t) => [uniqueIndex("employee_work_one_per_day").on(t.employeeId, t.workedOn)]
+)
+
+// One salary payment. net = earned + adjustment - advances. Voided, never deleted.
+// Only one active payment per person per month.
+export const salaryPayments = sqliteTable(
+  "salary_payments",
+  {
+    id: text("id").primaryKey(), // made by the screen
+    employeeId: text("employee_id")
+      .notNull()
+      .references(() => employees.id),
+    month: text("month").notNull(), // YYYY-MM
+    paidOn: text("paid_on").notNull(), // YYYY-MM-DD
+    earnedCents: integer("earned_cents").notNull(),
+    adjustmentCents: integer("adjustment_cents").notNull().default(0), // bonus (+) or deduction (-)
+    advancesCents: integer("advances_cents").notNull().default(0),
+    netCents: integer("net_cents").notNull(),
+    method: text("method", { enum: ["cash", "bank", "other"] })
+      .notNull()
+      .default("cash"),
+    note: text("note"),
+    expenseId: text("expense_id"),
+    status: text("status", { enum: ["active", "void"] })
+      .notNull()
+      .default("active"),
+    createdAt: integer("created_at").notNull(),
+    createdById: text("created_by_id").notNull(),
+    createdByName: text("created_by_name").notNull(),
+    voidedAt: integer("voided_at"),
+    voidedByName: text("voided_by_name"),
+    voidReason: text("void_reason"),
+  },
+  (t) => [
+    uniqueIndex("salary_payments_one_per_month")
+      .on(t.employeeId, t.month)
+      .where(sql`${t.status} = 'active'`),
+  ]
+)
+
+
+
+
+// Team settings: salary cycle start day, pay day, advance limit (one row per setting)
+export const teamSettings = sqliteTable("team_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+})

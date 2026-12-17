@@ -29,6 +29,8 @@ import {
 import { ringBell, unlockBell } from "@/lib/bell"
 import { useClock } from "@/hooks/useClock"
 import { useOnline } from "@/hooks/useOnline"
+import ChoosePinDialog from "@/components/login/ChoosePinDialog"
+
 
 const APP_VERSION = "0.1.0"
 const SUPPORT_PHONE = "+94000000000" // replace with the real support number
@@ -51,6 +53,7 @@ export default function LoginPage({ onLogin }: Props) {
   const [triesLeft, setTriesLeft] = useState<number | null>(null)
   const [message, setMessage] = useState<"wrong" | "server" | null>(null)
   const [busy, setBusy] = useState(false)
+  const [firstLogin, setFirstLogin] = useState<Session | null>(null)
   const [shakeKey, setShakeKey] = useState(0)
   const [soundOn, setSoundOn] = useState(isSoundReady)
   const [installEvent, setInstallEvent] = useState<InstallEvent | null>(null)
@@ -94,14 +97,20 @@ export default function LoginPage({ onLogin }: Props) {
   async function handlePin(pin: string) {
     if (!selected || locked || blocked || busy) return
     setBusy(true)
-    const result = await login(selected.id, pin)
-    setBusy(false)
+       const result = await login(selected.id, pin)
 
     if (result.ok) {
       setMessage(null)
+      // A waiter on the starting PIN is asked to choose their own first
+      if (selected.role === "waiter" && result.session.user.pinIsDefault) {
+        setBusy(false)
+        setFirstLogin(result.session)
+        return
+      }
       onLogin(result.session)
       return
     }
+    setBusy(false)
     if (result.error === "locked") {
       const until = Date.now() + result.retryAfterSeconds * 1000
       setLocalLocks((prev) => ({ ...prev, [selected.id]: until }))
@@ -166,7 +175,9 @@ export default function LoginPage({ onLogin }: Props) {
   const pillLight =
     "bg-white/70 text-neutral-700 ring-1 ring-black/5 backdrop-blur hover:bg-white"
 
-  const pinMessage = locked
+  const pinMessage = busy
+    ? t("login.signingIn", { defaultValue: "Signing in…" })
+    : locked
     ? t("login.locked", { n: minutesLeft(selectedLockUntil, now) })
     : blocked
       ? t("login.tooMany", { n: minutesLeft(blockedUntil, now) })
@@ -181,6 +192,14 @@ export default function LoginPage({ onLogin }: Props) {
   return (
     <div className="relative min-h-dvh text-neutral-900">
       <AuroraBackground />
+      {firstLogin && selected && (
+        <ChoosePinDialog
+          person={selected}
+          session={firstLogin}
+          onDone={() => onLogin(firstLogin)}
+          onClose={() => onLogin(firstLogin)}
+        />
+      )}
 
       <div className="relative flex min-h-dvh w-full flex-col px-4 py-4 sm:px-8 sm:py-6">
         <header className="flex items-center justify-between gap-2">
@@ -299,7 +318,8 @@ export default function LoginPage({ onLogin }: Props) {
                   </Button>
                   <div>
                     <div className="font-semibold">{t(`roles.${selected.role}`)}</div>
-                    {selected.name.toLowerCase() !== selected.role && (
+                    {selected.name.toLowerCase() !== selected.role &&
+                      !["cashier", "kitchen", "delivery"].includes(selected.role) && (
                       <div className="text-xs text-neutral-500">{selected.name}</div>
                     )}
                   </div>
@@ -314,7 +334,7 @@ export default function LoginPage({ onLogin }: Props) {
                   onComplete={handlePin}
                 />
 
-                <p className="min-h-5 text-center text-sm text-red-600">{pinMessage}</p>
+                <p className={"min-h-5 text-center text-sm " + (busy ? "text-neutral-500" : "text-red-600")}>{pinMessage}</p>
               </div>
             )}
           </div>

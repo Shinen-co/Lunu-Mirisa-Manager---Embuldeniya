@@ -15,6 +15,7 @@ const clamp = (n: number) => Math.max(0, Math.min(1000, Math.round(n)))
 const BASE = import.meta.env.BASE_URL
 const MIN_TABLE_PX = 76.8 // 4.8rem
 const COMPACT_BELOW_PX = 140 // smaller tables than this show only the number
+const seen = new Map<string, number>() // pictures already loaded -> their width/height
 
 // The restaurant picture with the tables on top. Positions are saved as 0-1000 across the
 // picture, so they stay put on any screen size. Give it key={floor.id} when the floor changes.
@@ -40,7 +41,8 @@ export function FloorMap({
   onBackgroundTap?: () => void
 }) {
   const { t } = useTranslation()
-  const [ratio, setRatio] = useState(16 / 9)
+  const [ratio, setRatio] = useState(() => seen.get(floorPictures(floor).file) ?? 16 / 9)
+  const [loaded, setLoaded] = useState(() => seen.has(floorPictures(floor).file))
   const [missing, setMissing] = useState(false)
   const [boxW, setBoxW] = useState(0)
   const [live, setLive] = useState<{ id: string; x: number; y: number } | null>(null)
@@ -106,7 +108,7 @@ export function FloorMap({
       {/* tiny blurry preview: appears at once, the sharp picture fades over it */}
       <div
         aria-hidden
-        className="absolute inset-0 scale-110 bg-cover bg-center blur-md"
+        className={cn("absolute inset-0 scale-110 bg-cover bg-center blur-md", loaded && "hidden")}
         style={{ backgroundImage: `url(${BASE}${tiny})` }}
       />
       <img
@@ -116,11 +118,16 @@ export function FloorMap({
         draggable={false}
         decoding="async"
         onLoad={(e) => {
-          setMissing(false)
+                    setMissing(false)
+          seen.set(file, e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)
+          setLoaded(true)
           setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)
         }}
         onError={() => setMissing(true)}
-        className="absolute inset-0 size-full select-none object-cover"
+        className={cn(
+          "absolute inset-0 size-full select-none object-cover transition-opacity duration-300",
+          loaded ? "opacity-100" : "opacity-0"
+        )}
       />
 
       {missing && (

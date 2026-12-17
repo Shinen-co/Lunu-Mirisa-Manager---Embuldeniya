@@ -19,3 +19,9 @@ export function canManage(actorRole: Role, targetRole: Role): boolean {
   if (actorRole === "manager") return MANAGER_CAN_MANAGE.includes(targetRole)
   return false
 }
+
+// Shared logins: a desk or a screen, not a person. They can never be switched off from the team.
+export const STATION_ROLES: Role[] = ["cashier", "kitchen", "delivery"]
+
+// The PIN every new waiter starts with. They change it themselves on the login screen.
+export const DEFAULT_PIN = "0000"

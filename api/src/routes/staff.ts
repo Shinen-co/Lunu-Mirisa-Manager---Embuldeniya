@@ -5,7 +5,7 @@ import { and, asc, eq, isNull, or } from "drizzle-orm"
 import { branches, roles, staff, type Role } from "../db/schema"
 import { logAudit } from "../lib/audit"
 import { hashPin, randomSaltHex } from "../lib/pin"
-import { PIN_LENGTH, canManage } from "../lib/roles"
+import { DEFAULT_PIN, PIN_LENGTH, STATION_ROLES, canManage } from "../lib/roles"
 
 type Bindings = { DB: D1Database; PIN_PEPPER: string; JWT_SECRET: string }
 type Actor = { id: string; name: string; role: Role; branchId: string | null }
@@ -21,13 +21,8 @@ function isRole(value: string): value is Role {
   return (roles as readonly string[]).includes(value)
 }
 
-// 0000, 111111, 1234, 654321 and similar are refused
-function isWeakPin(pin: string): boolean {
-  if (/^(\d)\1+$/.test(pin)) return true
-  return "0123456789".includes(pin) || "9876543210".includes(pin)
-}
-
-// Returns an error code, or null when the PIN is fine for this role
+// Returns an error code, or null when the PIN has the right shape for this role.
+// Any PIN is allowed (1234, 1111, 0000...). Only the digits and the length are checked.
 function checkPin(role: Role, pin: unknown): string | null {
   if (
     typeof pin !== "string" ||
@@ -36,7 +31,6 @@ function checkPin(role: Role, pin: unknown): string | null {
   ) {
     return "bad_pin"
   }
-  if (isWeakPin(pin)) return "weak_pin"
   return null
 }
 
@@ -172,7 +166,14 @@ staffRoutes.post("/", async (c) => {
   const fields = await newPinFields(body?.pin as string, c.env.PIN_PEPPER)
   const [row] = await db
     .insert(staff)
-    .values({ name, role, branchId, ...fields })
+        .values({
+      name,
+      role,
+      branchId,
+      ...fields,
+      pinIsDefault: role === "waiter" && body?.pin === DEFAULT_PIN,
+      pinChangedAt: Date.now(),
+    })
     .returning({ id: staff.id })
   await logAudit(db, actor, {
     action: "staff.create",
@@ -256,6 +257,10 @@ staffRoutes.post("/:id/active", async (c) => {
   if (target.id === actor.id && !body.active) {
     return c.json({ error: "cannot_deactivate_self" }, 400)
   }
+
+    if (!body.active && STATION_ROLES.includes(target.role)) {
+    return c.json({ error: "station_login" }, 400)
+  }
   if (body.active && (await nameTaken(db, target.name, target.branchId, target.id))) {
     return c.json({ error: "name_taken" }, 409)
   }
@@ -284,7 +289,13 @@ staffRoutes.post("/:id/reset-pin", async (c) => {
   const fields = await newPinFields(body?.pin as string, c.env.PIN_PEPPER)
   await db
     .update(staff)
-    .set({ ...fields, failedAttempts: 0, lockedUntil: null })
+        .set({
+      ...fields,
+      failedAttempts: 0,
+      lockedUntil: null,
+      pinIsDefault: target.role === "waiter" && body?.pin === DEFAULT_PIN,
+      pinChangedAt: Date.now(),
+    })
     .where(eq(staff.id, target.id))
   await logAudit(db, actor, {
     action: "staff.reset_pin",
