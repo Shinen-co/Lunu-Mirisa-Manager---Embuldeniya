@@ -336,31 +336,30 @@ export default function RestockPage() {
                               </li>
                             ))}
                           </ul>
-                          {p.status === "active" && (
-                            <div className="pb-1">
-                              <Button
-                                variant="outline"
-                                className="h-10 rounded-full border-red-300 px-5 text-red-600 hover:bg-red-50"
-                                onClick={() => setDialog({ kind: "edit", purchase: p })}
-                              >
-                                <Pencil className="size-4" />
-                                {t("restock.editDelivery", { defaultValue: "Edit delivery" })}
-                              </Button>
-                            </div>
-                          )}
-                          <div className="flex items-center justify-between gap-3 pt-1 text-xs text-neutral-400">
-                            <span>
+
+                                                    <div className="space-y-2 pt-1">
+                            <div className="text-xs text-neutral-400">
                               {p.invoiceNo ? `#${p.invoiceNo} · ` : ""}
                               {t("restock.by", { name: p.createdByName })}
-                            </span>
+                            </div>
                             {p.status === "active" && (
-                              <button
-                                type="button"
-                                onClick={() => setDialog({ kind: "cancel", purchase: p })}
-                                className="text-sm font-medium text-red-600"
-                              >
-                                {t("restock.cancelDelivery")}
-                              </button>
+                              <div className="flex flex-wrap gap-2">
+                                <Button
+                                  variant="outline"
+                                  className="h-10 rounded-full border-red-300 px-5 text-red-600 hover:bg-red-50"
+                                  onClick={() => setDialog({ kind: "edit", purchase: p })}
+                                >
+                                  <Pencil className="size-4" />
+                                  {t("restock.editDelivery", { defaultValue: "Edit delivery" })}
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  className="h-10 rounded-full px-5"
+                                  onClick={() => setDialog({ kind: "cancel", purchase: p })}
+                                >
+                                  {t("restock.cancelDelivery")}
+                                </Button>
+                              </div>
                             )}
                           </div>
                           {p.status === "void" && p.voidReason && (
