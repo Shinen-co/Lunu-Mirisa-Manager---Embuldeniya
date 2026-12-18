@@ -887,7 +887,8 @@ export type RecordMonth = {
   month: string
   period: { start: string; end: string }
   totals: { paidCents: number; earnedCents: number; advancesCents: number; count: number }
-  payments: RecordPayment[]
+    payments: RecordPayment[]
+  pendingAdvances: RecordAdvancePerson[] // advances given, salary not paid yet
 }
 
 export const getRecords = (token: string, months = 6) =>
@@ -898,3 +899,120 @@ export const getRecords = (token: string, months = 6) =>
 
 export const changeMyPin = (token: string, pin: string) =>
   authed<{ ok: true }>(token, "/api/me/pin", { pin })
+
+
+
+
+export type RecordAdvancePerson = {
+  employeeId: string
+  name: string
+  role: Role | null
+  jobTitle: string | null
+  phone: string | null
+  totalCents: number
+  advances: { givenOn: string; amountCents: number; note: string | null }[]
+}
+
+
+
+
+
+
+// ---------- Expenses and bills ----------
+
+export type ExpenseItem = {
+  id: string
+  spentOn: string
+  category: string
+  description: string | null
+  amountCents: number
+  paid: boolean
+    sourceType: "manual" | "salary" | "advance" | "purchase" | string
+  supplierId: string | null
+  status: "active" | "void"
+  supplierName: string | null
+  createdByName: string
+  voidedByName: string | null
+  voidReason: string | null
+  canVoid: boolean
+    canPay: boolean
+  canEdit: boolean
+}
+
+export type ExpensesMonth = {
+  month: string
+  summary: { totalCents: number; unpaidCents: number; count: number }
+  categories: { category: string; totalCents: number; count: number }[]
+  trend: { month: string; totalCents: number }[]
+    billCategories: string[]
+  customCategories: string[]
+  items: ExpenseItem[]
+}
+
+export const getExpenses = (token: string, month?: string) =>
+  authed<ExpensesMonth>(token, `/api/expenses${month ? `?month=${month}` : ""}`)
+
+export const createExpense = (
+  token: string,
+  input: {
+    id: string
+    category: string
+    description: string
+    amountCents: number
+    spentOn?: string
+        paid?: boolean
+    customCategory?: string
+    supplierId?: string
+  }
+) => authed<{ id: string; duplicate?: boolean }>(token, "/api/expenses", input)
+
+export const payExpense = (token: string, id: string) =>
+  authed<{ ok: true }>(token, `/api/expenses/${id}/pay`, {})
+
+export const voidExpense = (token: string, id: string, reason?: string) =>
+  authed<{ ok: true }>(token, `/api/expenses/${id}/void`, { reason })
+
+
+export const updateExpense = (
+  token: string,
+  id: string,
+  input: {
+    category?: string
+    customCategory?: string
+    description?: string
+    amountCents?: number
+    spentOn?: string
+    supplierId?: string | null
+  }
+) => authed<{ ok: true }>(token, `/api/expenses/${id}/update`, input)
+
+// ---------- Money ----------
+
+export type MoneyMonth = {
+  month: string
+  today: { date: string; salesCents: number; orders: number }
+  income: {
+    totalCents: number
+    orders: number
+    avgCents: number
+    byMethod: { key: string; totalCents: number; count: number }[]
+    byType: { key: string; totalCents: number; count: number }[]
+  }
+  outgoing: {
+    totalCents: number
+    paidCents: number
+    unpaidCents: number
+    bySource: { source: string; totalCents: number; count: number; unpaidCents: number }[]
+    categories: { category: string; totalCents: number; count: number }[]
+  }
+  profitCents: number
+  prev: { month: string; incomeCents: number; outgoingCents: number; profitCents: number }
+  trend: { month: string; incomeCents: number; outgoingCents: number }[]
+  days: { day: string; incomeCents: number; outgoingCents: number; orders: number }[]
+  stock: { valueCents: number; wastedCents: number }
+  checks: { key: string; aCents: number; bCents: number; ok: boolean; count: boolean }[]
+  partial: boolean
+}
+
+export const getMoney = (token: string, month?: string) =>
+  authed<MoneyMonth>(token, `/api/money${month ? `?month=${month}` : ""}`)

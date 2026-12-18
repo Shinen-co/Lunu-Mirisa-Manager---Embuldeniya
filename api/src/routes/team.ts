@@ -1217,8 +1217,7 @@ teamRoutes.get("/history", requireRole(BOSS), async (c) => {
 
 
 
-
-// ---------- records: paid salaries of the last months ----------
+// ---------- records: salaries paid and advances given, month by month ----------
 
 type RecordRow = {
   id: string
@@ -1242,6 +1241,19 @@ type RecordRow = {
   s_name: string | null
   s_role: Role | null
   s_created: number | null
+}
+
+type RecordAdvanceRow = {
+  employee_id: string
+  for_month: string
+  given_on: string
+  amount_cents: number
+  note: string | null
+  e_name: string
+  job_title: string | null
+  phone: string | null
+  s_name: string | null
+  s_role: Role | null
 }
 
 teamRoutes.get("/records", requireRole(BOSS), async (c) => {
@@ -1271,17 +1283,16 @@ teamRoutes.get("/records", requireRole(BOSS), async (c) => {
       .all<RecordRow>(),
     d1
       .prepare(
-        `SELECT employee_id, for_month, given_on, amount_cents, note FROM salary_advances
-         WHERE status = 'active' AND for_month IN (${marks}) ORDER BY given_on`
+        `SELECT a.employee_id, a.for_month, a.given_on, a.amount_cents, a.note,
+                e.name AS e_name, e.job_title, e.phone, s.name AS s_name, s.role AS s_role
+         FROM salary_advances a
+         JOIN employees e ON e.id = a.employee_id
+         LEFT JOIN staff s ON s.id = e.staff_id
+         WHERE a.status = 'active' AND a.for_month IN (${marks})
+         ORDER BY a.given_on, a.created_at`
       )
       .bind(...keys)
-      .all<{
-        employee_id: string
-        for_month: string
-        given_on: string
-        amount_cents: number
-        note: string | null
-      }>(),
+      .all<RecordAdvanceRow>(),
     Promise.all(
       keys.map((k) => {
         const per = periodOf(k, settings.cycleStartDay)
@@ -1296,8 +1307,13 @@ teamRoutes.get("/records", requireRole(BOSS), async (c) => {
     ),
   ])
 
+  // A manager never sees the pay of other manager accounts
+  const visible = (role: Role | null) =>
+    !role || (!NOT_PEOPLE.includes(role) && canManage(actor.role, role))
+  const advances = advs.results.filter((a) => visible(a.s_role))
+
   const advBy = new Map<string, { givenOn: string; amountCents: number; note: string | null }[]>()
-  for (const a of advs.results) {
+  for (const a of advances) {
     const key = `${a.employee_id}|${a.for_month}`
     advBy.set(key, [
       ...(advBy.get(key) ?? []),
@@ -1309,8 +1325,7 @@ teamRoutes.get("/records", requireRole(BOSS), async (c) => {
     const period = periodOf(month, settings.cycleStartDay)
     const workBy = new Map(works[i].results.map((w) => [w.employee_id, w.q]))
     const payments = pays.results
-      .filter((r) => r.month === month)
-      .filter((r) => !r.s_role || (!NOT_PEOPLE.includes(r.s_role) && canManage(actor.role, r.s_role)))
+      .filter((r) => r.month === month && visible(r.s_role))
       .map((r) => ({
         id: r.id,
         employeeId: r.employee_id,
@@ -1333,16 +1348,52 @@ teamRoutes.get("/records", requireRole(BOSS), async (c) => {
         advances: advBy.get(`${r.employee_id}|${month}`) ?? [],
       }))
       .sort((a, b) => a.name.localeCompare(b.name))
+
+    // Advances given this month to people whose salary is not paid yet
+    const monthAdvances = advances.filter((a) => a.for_month === month)
+    const paidIds = new Set(
+      pays.results.filter((r) => r.month === month).map((r) => r.employee_id)
+    )
+    const pending = new Map<
+      string,
+      {
+        employeeId: string
+        name: string
+        role: Role | null
+        jobTitle: string | null
+        phone: string | null
+        totalCents: number
+        advances: { givenOn: string; amountCents: number; note: string | null }[]
+      }
+    >()
+    for (const a of monthAdvances) {
+      if (paidIds.has(a.employee_id)) continue
+      const cur = pending.get(a.employee_id) ?? {
+        employeeId: a.employee_id,
+        name: a.s_name ?? a.e_name,
+        role: a.s_role,
+        jobTitle: a.job_title,
+        phone: a.phone,
+        totalCents: 0,
+        advances: [],
+      }
+      cur.totalCents += a.amount_cents
+      cur.advances.push({ givenOn: a.given_on, amountCents: a.amount_cents, note: a.note })
+      pending.set(a.employee_id, cur)
+    }
+
     return {
       month,
       period,
       totals: {
         paidCents: payments.reduce((s, p) => s + p.netCents, 0),
         earnedCents: payments.reduce((s, p) => s + p.earnedCents, 0),
-        advancesCents: payments.reduce((s, p) => s + p.advancesCents, 0),
+        // Every advance given for this month, whether or not the salary is paid yet
+        advancesCents: monthAdvances.reduce((s, a) => s + a.amount_cents, 0),
         count: payments.length,
       },
       payments,
+      pendingAdvances: Array.from(pending.values()).sort((a, b) => a.name.localeCompare(b.name)),
     }
   })
 

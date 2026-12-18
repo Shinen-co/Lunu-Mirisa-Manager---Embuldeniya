@@ -22,6 +22,8 @@ import WastagePage from "@/pages/WastagePage"
 import SettingsHubPage from "@/pages/SettingsHubPage"
 import StaffPage from "@/pages/StaffPage"
 import TeamPage from "@/pages/TeamPage"
+import ExpensesPage from "@/pages/ExpensesPage"
+import MoneyPage from "@/pages/MoneyPage"
 
 // Pages that are built; every other menu item still shows "Coming soon"
 const PAGES: Record<string, () => ReactElement> = {
@@ -34,6 +36,8 @@ const PAGES: Record<string, () => ReactElement> = {
     restock: RestockPage,
   wastage: WastagePage,
     staff: TeamPage,
+        expenses: ExpensesPage,
+    money: MoneyPage,
 }
 
 // Built pages that live inside Settings

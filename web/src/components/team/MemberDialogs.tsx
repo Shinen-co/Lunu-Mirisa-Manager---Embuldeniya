@@ -14,6 +14,7 @@ import {
 
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { formatMoneyText } from "@/components/ui-kit/money-input"
 import { Line, Pills } from "@/components/team/TeamDialogs"
 import {
   JOBS,
@@ -408,9 +409,9 @@ export function MemberDialog({
             <Input
               id="mem-rate"
               inputMode="decimal"
-              value={rate}
+              value={formatMoneyText(rate)}
               autoComplete="off"
-              onChange={(e) => setRate(e.target.value)}
+              onChange={(e) => setRate(formatMoneyText(e.target.value))}
             />
           </div>
 

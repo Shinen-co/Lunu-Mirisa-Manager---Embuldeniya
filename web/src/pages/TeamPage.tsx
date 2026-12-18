@@ -149,69 +149,80 @@ function SalaryRow({
   const variable = p.payType !== "monthly"
   const amount = paid && p.payment ? p.payment.netCents : p.dueCents
 
-  const detail = noPay
-    ? t("team.payNotSet")
-    : [
-        `${rs(p.rateCents)} ${t(`team.perUnit.${p.payType}`)}`,
-        variable
-          ? t(p.payType === "daily" ? "team.daysCount" : "team.hoursCount", {
-              n: qtyText(p.workQtyX100),
-            })
-          : null,
-      ]
-        .filter(Boolean)
-        .join(" · ")
+  const detail = [
+    `${rs(p.rateCents)} ${t(`team.perUnit.${p.payType}`)}`,
+    variable
+      ? t(p.payType === "daily" ? "team.daysCount" : "team.hoursCount", {
+          n: qtyText(p.workQtyX100),
+        })
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ")
 
   return (
     <li className="px-4 py-3 sm:px-5">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:gap-x-6">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
         <button
           type="button"
           onClick={onOpen}
-          className="order-1 flex min-w-0 touch-manipulation items-center gap-3 text-left"
+          className="flex min-w-0 flex-1 basis-56 touch-manipulation items-center gap-3 text-left"
         >
           <Avatar name={p.name} />
           <span className="min-w-0">
-            <span className="block truncate font-semibold">{p.name}</span>
-            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-neutral-500">
-              {p.phone && <span>{displayPhone(p.phone)}</span>}
+            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span className="truncate text-base font-semibold">{p.name}</span>
               <JobPill jobKey={jobOf(p)} />
+              {p.phone && (
+                <span className="text-sm text-neutral-500">{displayPhone(p.phone)}</span>
+              )}
             </span>
+            {!noPay && (
+              <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-neutral-500">
+                <span>{detail}</span>
+                {p.advancesCents > 0 && (
+                  <span className="rounded-md bg-amber-100 px-2 py-0.5 text-sm font-semibold text-amber-800">
+                    {t("team.advances")}: {rs(p.advancesCents)}
+                  </span>
+                )}
+              </span>
+            )}
           </span>
         </button>
 
-        <div className="order-3 col-span-2 flex items-center justify-between gap-3 rounded-xl bg-neutral-50 px-3 py-2 sm:order-2 sm:col-span-1 sm:min-w-[11rem] sm:flex-col sm:items-end sm:justify-center sm:gap-0 sm:bg-transparent sm:p-0">
-          <div className="min-w-0 text-xs text-neutral-500 sm:order-2 sm:text-right">
-            <div className="truncate">{detail}</div>
-            {p.advancesCents > 0 && (
-              <div className="text-amber-700">
-                {t("team.advances")}: {rs(p.advancesCents)}
-              </div>
+        <div className="shrink-0 text-right">
+          <div
+            className={cn(
+              "text-lg font-semibold tabular-nums",
+              paid && "text-emerald-700",
+              p.advancesExceedPay && "text-red-600"
             )}
+          >
+            {noPay ? "-" : rs(amount)}
           </div>
-          <div className="shrink-0 text-right sm:order-1">
-            <span
-              className={cn(
-                "text-base font-semibold",
-                paid && "text-emerald-700",
-                p.advancesExceedPay && "text-red-600"
-              )}
-            >
-              {noPay ? "-" : rs(amount)}
-            </span>
-            {!noPay && (
-              <span className="ml-1.5 text-xs text-neutral-500">
-                {paid ? t("team.paid") : t("team.toPay")}
+          <div className="mt-0.5">
+            {noPay ? (
+              <span className="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
+                {t("team.payNotSet")}
+              </span>
+            ) : paid ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                <Check className="size-3.5" />
+                {t("team.paid")}
+              </span>
+            ) : (
+              <span className="inline-block rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-700 ring-1 ring-red-200">
+                {t("tm.notPaidYet", { defaultValue: "Not paid yet" })}
               </span>
             )}
           </div>
         </div>
 
-        <div className="order-2 flex items-center gap-2 sm:order-3">
+        <div className="flex w-full items-center gap-2 sm:w-[17.5rem] sm:justify-end">
           {noPay ? (
             <Button
               variant="outline"
-              className="h-9 rounded-full border-amber-300 bg-amber-50 px-3.5 text-amber-800 hover:bg-amber-100"
+              className="h-10 rounded-full border-amber-300 bg-amber-50 px-5 text-amber-800 hover:bg-amber-100"
               onClick={onSetPay}
             >
               {t("tm.setPay")}
@@ -220,38 +231,35 @@ function SalaryRow({
             <button
               type="button"
               onClick={onUndo}
-              className="inline-flex h-9 touch-manipulation items-center gap-1.5 rounded-full bg-emerald-100 px-3.5 text-sm font-semibold text-emerald-800 hover:bg-emerald-200"
+              className="touch-manipulation text-sm font-medium text-neutral-500 underline underline-offset-2 hover:text-red-600"
             >
-              <Check className="size-4" />
-              {t("team.paid")}
+              {t("team.undoPay")}
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={onPay}
-              disabled={p.advancesExceedPay}
-              className="inline-flex h-9 touch-manipulation items-center rounded-full bg-red-50 px-3.5 text-sm font-semibold text-red-700 ring-1 ring-red-200 hover:bg-red-100 disabled:opacity-50"
-            >
-              {t("tm.notPaid")}
-            </button>
-          )}
-          {!paid && !noPay && (
-            <Button
-              variant="outline"
-              aria-label={t("team.advance")}
-              className="h-9 rounded-full px-3"
-              onClick={onAdvance}
-            >
-              <Plus className="size-4" />
-              <span className="hidden sm:inline">{t("team.advance")}</span>
-            </Button>
+            <>
+              <Button
+                disabled={p.advancesExceedPay}
+                onClick={onPay}
+                className="h-10 flex-1 rounded-full bg-emerald-600 px-4 font-semibold text-white hover:bg-emerald-700 sm:flex-none"
+              >
+                {t("tm.payBtn", { defaultValue: "Pay" })} {rs(p.dueCents)}
+              </Button>
+              <Button
+                variant="outline"
+                onClick={onAdvance}
+                className="h-10 flex-1 rounded-full px-4 sm:flex-none"
+              >
+                <Plus className="size-4" />
+                {t("team.advance")}
+              </Button>
+            </>
           )}
         </div>
       </div>
 
       {quick && (
-        <div className="mt-2 flex flex-wrap items-center gap-2 pl-14">
-          <span className="text-xs text-neutral-500">{t("tm.today", { defaultValue: "Today" })}</span>
+        <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-[3.5rem]">
+          <span className="text-sm text-neutral-500">{t("tm.today", { defaultValue: "Today" })}</span>
           {p.payType === "daily" ? (
             [100, 50].map((q) => {
               const on = p.todayQtyX100 === q
@@ -262,7 +270,7 @@ function SalaryRow({
                   disabled={quick.busy}
                   onClick={() => quick.onDay(on ? 0 : q)}
                   className={cn(
-                    "h-8 touch-manipulation rounded-full px-3 text-xs font-semibold ring-1 disabled:opacity-50",
+                    "h-8 touch-manipulation rounded-full px-3.5 text-sm font-semibold ring-1 disabled:opacity-50",
                     on
                       ? "bg-emerald-100 text-emerald-800 ring-emerald-300"
                       : "bg-white text-neutral-700 ring-black/10 hover:bg-neutral-50"
@@ -278,7 +286,7 @@ function SalaryRow({
               type="button"
               onClick={quick.onHours}
               className={cn(
-                "h-8 touch-manipulation rounded-full px-3 text-xs font-semibold ring-1",
+                "h-8 touch-manipulation rounded-full px-3.5 text-sm font-semibold ring-1",
                 p.todayQtyX100 > 0
                   ? "bg-emerald-100 text-emerald-800 ring-emerald-300"
                   : "bg-white text-neutral-700 ring-black/10 hover:bg-neutral-50"
@@ -452,7 +460,9 @@ export default function TeamPage() {
       <div className="space-y-2">
                 <div className="flex items-center gap-2">
           <div className="min-w-0 flex-1">
-            <SearchField value={search} onChange={setSearch} placeholder={t("team.search")} />
+            {tab !== "records" && (
+              <SearchField value={search} onChange={setSearch} placeholder={t("team.search")} />
+            )}
           </div>
           {(tab === "team" || tab === "archived") && (
             <button
@@ -810,7 +820,7 @@ export default function TeamPage() {
           </p>
         </div>
       )}
-      {tab === "records" && <RecordsPanel token={token} query={search} />}
+      {tab === "records" && <RecordsPanel token={token} />}
       {profilePerson && (
         <ProfileDialog
           token={token}

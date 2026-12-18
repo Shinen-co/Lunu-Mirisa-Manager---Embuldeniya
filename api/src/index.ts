@@ -17,6 +17,8 @@ import { stockRoutes } from "./routes/stock"
 import { wastageRoutes } from "./routes/wastage"
 import { staffRoutes } from "./routes/staff"
 import { teamRoutes } from "./routes/team"
+import { expenseRoutes } from "./routes/expenses"
+import { moneyRoutes } from "./routes/money"
 
 type Bindings = {
   DB: D1Database
@@ -50,6 +52,12 @@ app.route("/api/staff", staffRoutes)
 
 // Team and salaries: people, advances, days worked, salary payments (owner and manager)
 app.route("/api/team", teamRoutes)
+
+// Expenses and bills: every rupee going out, from salaries, restock and manual bills
+app.route("/api/expenses", expenseRoutes)
+
+// Money: the whole picture, sales in against everything going out
+app.route("/api/money", moneyRoutes)
 
 // Audit log (owner only)
 app.route("/api/audit", auditRoutes)

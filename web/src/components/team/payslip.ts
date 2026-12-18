@@ -156,8 +156,24 @@ function copyHtml(p: Payslip, logo: string, label: string): string {
     .filter(Boolean)
     .join("  |  ")
 
+  // The four boxes under the employee card (worked out from what was paid)
+  const basis =
+    p.payType === "monthly" ? "Monthly salary" : p.payType === "daily" ? "Daily wage" : "Hourly wage"
+  const per = p.payType === "monthly" ? "month" : p.payType === "daily" ? "day" : "hour"
+  const rate =
+    p.payType === "monthly"
+      ? p.earnedCents
+      : p.workQtyX100 > 0
+        ? Math.round((p.earnedCents * 100) / p.workQtyX100)
+        : p.rateCents
+  const worked =
+    p.payType === "monthly"
+      ? "Full month"
+      : `${qty(p.workQtyX100)} ${p.payType === "daily" ? "days" : "hours"}`
+  const advanceText = p.advancesCents > 0 ? rs(p.advancesCents) : "None"
+
   return `<div class="copy">
-  <header class="top">
+  <header class="band">
     <div class="brand">
       <img class="logo" src="${esc(logo)}" alt="" onerror="this.style.display='none'">
       <div>
@@ -166,14 +182,13 @@ function copyHtml(p: Payslip, logo: string, label: string): string {
       </div>
     </div>
     <div class="doc">
-      <h2>PAYSLIP</h2>
-      <span class="month">${esc(p.monthLabel)}</span>
-      <p>No. ${esc(p.no)}</p>
+      <span class="tag">PAYSLIP</span>
+      <b>${esc(p.monthLabel)}</b>
+      <small>No. ${esc(p.no)}</small>
     </div>
   </header>
-  <div class="rule"></div>
 
-  <div class="info">
+  <div class="emp">
     <div class="who">
       <div class="avatar">${initial}</div>
       <div>
@@ -186,13 +201,20 @@ function copyHtml(p: Payslip, logo: string, label: string): string {
     <div class="cell"><label>Paid on</label><b>${esc(day(p.paidOn))}</b><small>${esc(METHOD[p.method])}</small></div>
   </div>
 
+  <div class="strip">
+    <div><label>Pay basis</label><b>${esc(basis)}</b></div>
+    <div><label>Rate</label><b>${rs(rate)} / ${per}</b></div>
+    <div><label>Worked</label><b>${esc(worked)}</b></div>
+    <div><label>Advances taken</label><b>${esc(advanceText)}</b></div>
+  </div>
+
   <div class="cols">
     <div class="panel">
       <h3>Earnings</h3>
       ${lines(earn, "")}
       <div class="total"><span>Total earnings</span><b>${rs(gross)}</b></div>
     </div>
-    <div class="panel">
+    <div class="panel less">
       <h3>Deductions</h3>
       ${less.length > 0 ? lines(less, "- ") : `<p class="none">No advances or deductions.</p>`}
       <div class="total"><span>Total deductions</span><b>${deductions > 0 ? "- " : ""}${rs(deductions)}</b></div>
@@ -239,53 +261,67 @@ body { margin: 0; font-family: "Segoe UI", Arial, "Noto Sans Sinhala", sans-seri
 .page { width: 210mm; height: 296mm; margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; background: #fff; page-break-after: always }
 .page:last-child { page-break-after: auto }
 .page.single { height: auto; min-height: 296mm; overflow: visible }
-.copy { position: relative; flex: 0 0 auto; height: 147mm; padding: 8mm 13mm 5mm; display: flex; flex-direction: column; overflow: hidden }
+.copy { position: relative; flex: 0 0 auto; height: 147mm; padding: 6mm 12mm 3mm; display: flex; flex-direction: column; overflow: hidden }
 .page.single .copy { height: auto; flex: 1; padding: 14mm 16mm 9mm; overflow: visible }
 .cut { position: relative; height: 0; margin: 0 6mm; border-top: 1.4px dashed #c8b79d }
 .cut span { position: absolute; left: 50%; top: -7px; transform: translateX(-50%); background: #fff; padding: 0 10px; font-size: 8.5px; letter-spacing: 2px; color: #a8977e }
-.top { display: flex; justify-content: space-between; align-items: center; gap: 14px }
-.brand { display: flex; align-items: center; gap: 12px }
-.logo { width: 17mm; height: 17mm; border-radius: 50%; object-fit: cover; background: #111; box-shadow: 0 0 0 1.1mm #fff, 0 0 0 1.7mm #d9a441 }
-.brand h1 { margin: 0; font-family: Georgia, "Times New Roman", serif; font-size: 23px; letter-spacing: .5px; color: #8f1616 }
-.brand p { margin: 2px 0 0; font-size: 10.5px; color: #7a6a58 }
+
+.band { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 2.5mm 5.5mm; color: #fff; background: linear-gradient(115deg, #6e0f0f 0%, #a31919 60%, #b91c1c 100%); border-radius: 3mm; border-bottom: 1.1mm solid #d9a441 }
+.brand { display: flex; align-items: center; gap: 11px }
+.logo { width: 14mm; height: 14mm; border-radius: 50%; object-fit: cover; background: #111; box-shadow: 0 0 0 .7mm #fff, 0 0 0 1.2mm #d9a441 }
+.brand h1 { margin: 0; font-family: Georgia, "Times New Roman", serif; font-size: 22px; letter-spacing: .6px }
+.brand p { margin: 2px 0 0; font-size: 10px; color: rgba(255,255,255,.82) }
 .doc { text-align: right }
-.doc h2 { margin: 0; font-size: 10.5px; letter-spacing: 5px; color: #b88a2b; font-weight: 700 }
-.doc .month { display: block; margin-top: 2px; font-family: Georgia, "Times New Roman", serif; font-size: 20px; font-weight: 700 }
-.doc p { margin: 2px 0 0; font-size: 10px; color: #8a7a66 }
-.rule { height: 2px; margin: 3.5mm 0 4mm; background: linear-gradient(90deg, #b91c1c 0 30%, #eadfce 30% 100%) }
-.info { display: grid; grid-template-columns: 1.75fr 1fr 1fr; gap: 5mm; align-items: center }
+.doc .tag { display: block; font-size: 9px; letter-spacing: 5px; font-weight: 700; color: #f3d58a }
+.doc b { display: block; margin-top: 2px; font-family: Georgia, "Times New Roman", serif; font-size: 19px }
+.doc small { display: block; margin-top: 1px; font-size: 9.5px; color: rgba(255,255,255,.78) }
+
+.emp { display: grid; grid-template-columns: 1.55fr 1fr 1fr; gap: 4mm; align-items: center; margin-top: 2.8mm; padding: 2.2mm 4mm; background: #fffdf9; border: 1px solid #eadfce; border-radius: 3mm }
 .who { display: flex; gap: 10px; align-items: center; min-width: 0 }
-.avatar { width: 12mm; height: 12mm; flex-shrink: 0; border-radius: 50%; background: #fbe9e9; color: #b91c1c; font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center }
-.who h3 { margin: 0; font-size: 16px }
-.pill { display: inline-block; margin-top: 3px; background: #b91c1c; color: #fff; border-radius: 99px; padding: 1px 9px; font-size: 9.5px; letter-spacing: .6px }
-.who p { margin: 3px 0 0; font-size: 10.5px; color: #7a6a58 }
-.cell { border-left: 1px solid #eadfce; padding-left: 5mm }
-.cell label { display: block; font-size: 8.5px; letter-spacing: 1.6px; text-transform: uppercase; color: #9a8a76 }
-.cell b { display: block; margin-top: 2px; font-size: 12px }
-.cell small { color: #7a6a58; font-size: 10.5px }
-.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 7mm; margin-top: 4.5mm }
-.panel { display: flex; flex-direction: column }
-.panel h3 { margin: 0 0 1mm; padding-bottom: 5px; border-bottom: 1.5px solid #231c16; font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: #8f1616 }
-.line { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px solid #f0e7d9; font-size: 11.5px; font-weight: 600 }
-.line small { display: block; margin-top: 1px; font-size: 9.5px; font-weight: 400; color: #8a7a66 }
-.line span { white-space: nowrap }
-.none { margin: 8px 0; font-size: 11px; color: #9a8a76 }
-.total { display: flex; justify-content: space-between; margin-top: auto; padding-top: 6px; font-size: 11.5px; font-weight: 700 }
-.net { margin-top: 4.5mm; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 3.5mm 6mm; background: #fbf5ec; border-left: 2.2mm solid #b91c1c; border-radius: 3mm }
-.net .lbl { display: block; font-size: 9px; letter-spacing: 3px; text-transform: uppercase; color: #8a7a66 }
-.net .amt { display: block; font-family: Georgia, "Times New Roman", serif; font-size: 28px; line-height: 1.15; color: #b91c1c }
-.net em { display: block; font-style: normal; font-size: 10px; color: #6b5d4d }
-.stamp { flex-shrink: 0; transform: rotate(-7deg); border: 1.6px solid #b91c1c; color: #b91c1c; border-radius: 6px; padding: 3px 14px; text-align: center }
-.stamp b { display: block; font-size: 16px; letter-spacing: 4px }
-.stamp small { display: block; font-size: 8.5px; letter-spacing: 1px }
-.note { margin: 3mm 0 0; font-size: 10.5px; color: #5a4c3c }
-.sign { margin-top: auto; padding-top: 11mm; display: grid; grid-template-columns: repeat(3, 1fr); gap: 9mm }
-.sign div { border-top: 1.2px solid #231c16; padding-top: 4px; text-align: center; font-size: 10px; font-weight: 600 }
-.sign small { display: block; margin-top: 1px; font-size: 9px; font-weight: 400; color: #8a7a66 }
-.foot { margin-top: 4mm; display: flex; justify-content: space-between; gap: 10px; font-size: 9px; color: #9a8a76 }
+.avatar { width: 11mm; height: 11mm; flex-shrink: 0; border-radius: 50%; background: #fbe9e9; color: #b91c1c; font-size: 17px; font-weight: 700; display: flex; align-items: center; justify-content: center }
+.who h3 { margin: 0; font-size: 15px }
+.pill { display: inline-block; margin-top: 2px; background: #b91c1c; color: #fff; border-radius: 99px; padding: 1px 9px; font-size: 9px; letter-spacing: .6px }
+.who p { margin: 3px 0 0; font-size: 10px; color: #7a6a58 }
+.cell { border-left: 1px solid #eadfce; padding-left: 4mm }
+.cell label { display: block; font-size: 8px; letter-spacing: 1.5px; text-transform: uppercase; color: #9a8a76 }
+.cell b { display: block; margin-top: 2px; font-size: 11.5px }
+.cell small { color: #7a6a58; font-size: 10px }
+
+.strip { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 2.2mm; padding: 1.6mm 0; background: #faf3e6; border-radius: 2.5mm }
+.strip div { padding: 0 4mm; border-left: 1px solid #eadcc4 }
+.strip div:first-child { border-left: 0 }
+.strip label { display: block; font-size: 7.5px; letter-spacing: 1.4px; text-transform: uppercase; color: #9a8a76 }
+.strip b { display: block; margin-top: 1px; font-size: 10.5px }
+
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; margin-top: 2.8mm }
+.panel { display: flex; flex-direction: column; border: 1px solid #eadfce; border-radius: 2.4mm; overflow: hidden }
+.panel h3 { margin: 0; padding: 1.5mm 3mm; font-size: 8px; letter-spacing: 2px; text-transform: uppercase; color: #fff; background: #231c16 }
+.panel.less h3 { background: #8f1616 }
+.line { display: flex; justify-content: space-between; gap: 10px; padding: 1.3mm 3mm; border-bottom: 1px solid #f0e7d9; font-size: 11px; font-weight: 600 }
+.line small { display: block; margin-top: 1px; font-size: 9px; font-weight: 400; color: #8a7a66 }
+.line span { white-space: nowrap; font-variant-numeric: tabular-nums }
+.none { margin: 0; padding: 2.5mm 3mm; font-size: 10.5px; color: #9a8a76 }
+.total { display: flex; justify-content: space-between; margin-top: auto; padding: 1.6mm 3mm; background: #f7efe2; font-size: 11px; font-weight: 700 }
+
+.net { margin-top: 2.8mm; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 2.6mm 6mm; color: #fff; background: linear-gradient(115deg, #231c16, #3b2d22); border-radius: 3mm; border-left: 2.2mm solid #d9a441 }
+.net .lbl { display: block; font-size: 8.5px; letter-spacing: 3px; text-transform: uppercase; color: #d9c9a8 }
+.net .amt { display: block; font-family: Georgia, "Times New Roman", serif; font-size: 26px; line-height: 1.15; color: #f3d58a }
+.net em { display: block; font-style: normal; font-size: 9.5px; color: rgba(255,255,255,.72) }
+.stamp { flex-shrink: 0; transform: rotate(-7deg); border: 1.6px solid #86efac; color: #86efac; border-radius: 6px; padding: 3px 14px; text-align: center }
+.stamp b { display: block; font-size: 15px; letter-spacing: 4px }
+.stamp small { display: block; font-size: 8px; letter-spacing: 1px }
+
+.note { margin: 2.5mm 0 0; font-size: 10px; color: #5a4c3c }
+.sign { margin-top: auto; padding-top: 6mm; display: grid; grid-template-columns: repeat(3, 1fr); gap: 9mm }
+.sign div { border-top: 1.2px solid #231c16; padding-top: 3px; text-align: center; font-size: 9.5px; font-weight: 600 }
+.sign small { display: block; margin-top: 1px; font-size: 8.5px; font-weight: 400; color: #8a7a66 }
+.foot { margin-top: 2.5mm; display: flex; justify-content: space-between; gap: 10px; font-size: 8.5px; color: #9a8a76 }
 .foot b { letter-spacing: 1.5px; text-transform: uppercase; color: #8f1616 }
-.page.single .cols { margin-top: 8mm }
-.page.single .net { margin-top: 8mm }
+
+.page.single .emp { margin-top: 6mm }
+.page.single .strip { margin-top: 4mm }
+.page.single .cols { margin-top: 7mm }
+.page.single .net { margin-top: 7mm }
 .page.single .sign { padding-top: 24mm }
 @media screen { body { background: #e9e3d9; padding: 16px 0 } .page { box-shadow: 0 2px 14px rgba(0,0,0,.15); margin-bottom: 16px } }
 @media print { body { background: #fff } }
