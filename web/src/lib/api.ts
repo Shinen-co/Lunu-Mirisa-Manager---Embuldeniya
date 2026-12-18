@@ -366,6 +366,7 @@ export type Purchase = {
   purchasedOn: string
   supplierName: string | null
   invoiceNo: string | null
+  supplierId: string | null
   paid: boolean
   totalCents: number
   note: string | null
@@ -1016,3 +1017,16 @@ export type MoneyMonth = {
 
 export const getMoney = (token: string, month?: string) =>
   authed<MoneyMonth>(token, `/api/money${month ? `?month=${month}` : ""}`)
+
+export const editPurchase = (
+  token: string,
+  id: string,
+  input: {
+    purchasedOn: string
+    supplierId: string | null
+    invoiceNo: string | null
+    paid: boolean
+    note: string | null
+    lines: { itemId: string; qty: number; costCents: number }[]
+  }
+) => authed<{ ok: true; totalCents: number }>(token, `/api/restock/purchases/${id}/edit`, input)

@@ -400,7 +400,7 @@ restockRoutes.get("/purchases", requireRole(BOSS), async (c) => {
 
   const rows = await d1
     .prepare(
-      `SELECT p.id, p.purchased_on, p.invoice_no, p.paid, p.total_cents, p.note, p.status,
+      `SELECT p.id, p.purchased_on, p.supplier_id, p.invoice_no, p.paid, p.total_cents, p.note, p.status,
               p.created_by_name, p.voided_by_name, p.void_reason, s.name AS supplier_name
        FROM purchases p LEFT JOIN suppliers s ON s.id = p.supplier_id
        WHERE substr(p.purchased_on, 1, 7) = ?1
@@ -410,7 +410,8 @@ restockRoutes.get("/purchases", requireRole(BOSS), async (c) => {
     .all<{
       id: string
       purchased_on: string
-      invoice_no: string | null
+            invoice_no: string | null
+      supplier_id: string | null
       paid: number
       total_cents: number
       note: string | null
@@ -466,7 +467,8 @@ restockRoutes.get("/purchases", requireRole(BOSS), async (c) => {
       id: p.id,
       purchasedOn: p.purchased_on,
       supplierName: p.supplier_name,
-      invoiceNo: p.invoice_no,
+            invoiceNo: p.invoice_no,
+      supplierId: p.supplier_id,
       paid: p.paid === 1,
       totalCents: p.total_cents,
       note: p.note,
@@ -525,7 +527,7 @@ restockRoutes.post("/purchases/:id/cancel", requireRole(BOSS), async (c) => {
   ]
   if (p.expense_id) {
     stmts.push(
-      d1.prepare(`UPDATE expenses SET status = 'void' WHERE id = ?1`).bind(p.expense_id)
+      d1.prepare(`UPDATE expenses SET status = 'void', voided_at = ?2, voided_by_name = ?3 WHERE id = ?1`).bind(p.expense_id, Date.now(), actor.name)
     )
   }
   for (const l of lines) {
@@ -655,4 +657,200 @@ restockRoutes.get("/order-list", requireRole(BOSS), async (c) => {
     coverDays: COVER_DAYS,
     usageDays: USAGE_DAYS,
   })
+})
+
+
+
+
+
+// ---------- Edit a delivery ----------
+// The date, supplier, invoice, note and paid status can always change. Items and amounts can
+// change only while none of that stock has been sold, wasted or counted since (the same rule as
+// cancelling), so costs can never get distorted. The old entries are reversed and new ones are
+// written, so the stock history keeps both.
+
+restockRoutes.post("/purchases/:id/edit", requireRole(BOSS), async (c) => {
+  const actor = c.get("actor")
+  const d1 = c.env.DB
+  const id = c.req.param("id")
+  const body = (await c.req.json().catch(() => null)) as {
+    purchasedOn?: unknown
+    supplierId?: unknown
+    invoiceNo?: unknown
+    paid?: unknown
+    note?: unknown
+    lines?: unknown
+  } | null
+
+  const p = await d1
+    .prepare(`SELECT id, status, expense_id, paid FROM purchases WHERE id = ?1`)
+    .bind(id)
+    .first<{ id: string; status: string; expense_id: string | null; paid: number }>()
+  if (!p) return c.json({ error: "not_found" }, 404)
+  if (p.status !== "active") return c.json({ error: "already_void" }, 409)
+
+  const purchasedOn = validDate(body?.purchasedOn)
+  if (!purchasedOn) return c.json({ error: "bad_date" }, 400)
+  const invoiceNo = optionalText(body?.invoiceNo, 40)
+  if (invoiceNo === "bad") return c.json({ error: "bad_invoice" }, 400)
+  const note = optionalText(body?.note, 200)
+  if (note === "bad") return c.json({ error: "bad_note" }, 400)
+  const paid = body?.paid === undefined ? p.paid === 1 : body.paid
+  if (typeof paid !== "boolean") return c.json({ error: "bad_request" }, 400)
+
+  let supplierId: string | null = null
+  let supplierName: string | null = null
+  if (body?.supplierId !== undefined && body.supplierId !== null && body.supplierId !== "") {
+    if (typeof body.supplierId !== "string") return c.json({ error: "bad_supplier" }, 400)
+    const sup = await d1
+      .prepare(`SELECT id, name FROM suppliers WHERE id = ?1 AND active = 1`)
+      .bind(body.supplierId)
+      .first<{ id: string; name: string }>()
+    if (!sup) return c.json({ error: "bad_supplier" }, 400)
+    supplierId = sup.id
+    supplierName = sup.name
+  }
+
+  const rawLines = body?.lines
+  if (!Array.isArray(rawLines) || rawLines.length < 1 || rawLines.length > 30) {
+    return c.json({ error: "bad_lines" }, 400)
+  }
+  const lines: { itemId: string; qty: number; costCents: number }[] = []
+  const seen = new Set<string>()
+  for (const raw of rawLines) {
+    const l = raw as { itemId?: unknown; qty?: unknown; costCents?: unknown } | null
+    const qty = whole(l?.qty, MAX_QTY)
+    const cost = whole(l?.costCents, MAX_CENTS)
+    if (
+      typeof l?.itemId !== "string" ||
+      qty === null ||
+      qty < 1 ||
+      cost === null ||
+      seen.has(l.itemId)
+    ) {
+      return c.json({ error: "bad_lines" }, 400)
+    }
+    seen.add(l.itemId)
+    lines.push({ itemId: l.itemId, qty, costCents: cost })
+  }
+  const total = lines.reduce((sum, l) => sum + l.costCents, 0)
+  if (total > MAX_CENTS) return c.json({ error: "bad_lines" }, 400)
+
+  const oldLines = (
+    await d1
+      .prepare(`SELECT id, item_id, qty, cost_cents FROM purchase_lines WHERE purchase_id = ?1`)
+      .bind(id)
+      .all<{ id: string; item_id: string; qty: number; cost_cents: number }>()
+  ).results
+  const unchanged =
+    oldLines.length === lines.length &&
+    lines.every((l) =>
+      oldLines.some(
+        (o) => o.item_id === l.itemId && o.qty === l.qty && o.cost_cents === l.costCents
+      )
+    )
+
+  if (!unchanged) {
+    const marks = lines.map((_, i) => `?${i + 1}`).join(",")
+    const found = await d1
+      .prepare(`SELECT id, active FROM stock_items WHERE id IN (${marks})`)
+      .bind(...lines.map((l) => l.itemId))
+      .all<{ id: string; active: number }>()
+    const activeBy = new Map(found.results.map((r) => [r.id, r.active]))
+    if (lines.some((l) => activeBy.get(l.itemId) !== 1)) {
+      return c.json({ error: "bad_item" }, 400)
+    }
+    for (const o of oldLines) {
+      const used = await d1
+        .prepare(
+          `SELECT COUNT(*) AS n FROM stock_movements
+           WHERE item_id = ?1 AND type IN ('sale', 'waste', 'count')
+             AND id > (SELECT id FROM stock_movements WHERE ref_key = ?2)`
+        )
+        .bind(o.item_id, `purchase:${id}:${o.id}`)
+        .first<{ n: number }>()
+      if ((used?.n ?? 0) > 0) return c.json({ error: "already_used" }, 409)
+    }
+  }
+
+  const stmts: D1PreparedStatement[] = [
+    d1
+      .prepare(
+        `UPDATE purchases
+         SET purchased_on = ?2, supplier_id = ?3, invoice_no = ?4, paid = ?5,
+             total_cents = ?6, note = ?7
+         WHERE id = ?1 AND status = 'active'`
+      )
+      .bind(id, purchasedOn, supplierId, invoiceNo, paid ? 1 : 0, total, note),
+  ]
+  if (p.expense_id) {
+    const description = ["Restock", supplierName, invoiceNo ? `#${invoiceNo}` : null]
+      .filter(Boolean)
+      .join(" · ")
+    stmts.push(
+      d1
+        .prepare(
+          `UPDATE expenses
+           SET spent_on = ?2, description = ?3, amount_cents = ?4, paid = ?5, supplier_id = ?6
+           WHERE id = ?1`
+        )
+        .bind(p.expense_id, purchasedOn, description, total, paid ? 1 : 0, supplierId)
+    )
+  }
+  if (!unchanged) {
+    for (const o of oldLines) {
+      stmts.push(
+        movementStmt(d1, {
+          itemId: o.item_id,
+          type: "reversal",
+          qty: -o.qty,
+          value: -o.cost_cents,
+          purchaseId: id,
+          refKey: `purchase-edit:${id}:${o.id}`, // old lines are deleted, so this is used once
+          note: "Delivery edited",
+          actor,
+        })
+      )
+    }
+    stmts.push(d1.prepare(`DELETE FROM purchase_lines WHERE purchase_id = ?1`).bind(id))
+    for (const l of lines) {
+      const lineId = crypto.randomUUID()
+      stmts.push(
+        d1
+          .prepare(
+            `INSERT INTO purchase_lines (id, purchase_id, item_id, qty, cost_cents)
+             VALUES (?1, ?2, ?3, ?4, ?5)`
+          )
+          .bind(lineId, id, l.itemId, l.qty, l.costCents)
+      )
+      stmts.push(
+        movementStmt(d1, {
+          itemId: l.itemId,
+          type: "purchase",
+          qty: l.qty,
+          value: l.costCents,
+          purchaseId: id,
+          refKey: `purchase:${id}:${lineId}`,
+          note: null,
+          actor,
+        })
+      )
+    }
+  }
+
+  try {
+    // One transaction: the delivery, its expense and every stock entry, or nothing
+    await d1.batch(stmts)
+  } catch (err) {
+    return c.json({ error: "cannot_edit", detail: String(err) }, 409)
+  }
+
+  await logAudit(drizzle(d1), actor, {
+    action: "restock.edit",
+    targetType: "purchase",
+    targetId: id,
+    targetName: supplierName ?? "",
+    details: { totalCents: total, itemsChanged: !unchanged },
+  })
+  return c.json({ ok: true, totalCents: total })
 })

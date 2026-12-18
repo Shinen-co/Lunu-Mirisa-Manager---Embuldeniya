@@ -26,6 +26,19 @@ import { LOCALE, colomboMonth, monthLabel, shiftMonth } from "@/lib/months"
 import { cn } from "@/lib/utils"
 
 const signed = (cents: number) => `${cents < 0 ? "- " : ""}${rs(Math.abs(cents))}`
+const plainRs = (cents: number) => rs(cents).replace(/^Rs\s?/, "")
+
+// On a phone the amounts lose the "Rs " so a four-column table still fits
+function Amt({ cents, sign }: { cents: number; sign?: boolean }) {
+  const full = sign ? signed(cents) : rs(cents)
+  const short = `${sign && cents < 0 ? "- " : ""}${plainRs(Math.abs(cents) * (sign ? 1 : Math.sign(cents) || 1))}`
+  return (
+    <>
+      <span className="sm:hidden">{sign ? short : plainRs(cents)}</span>
+      <span className="hidden sm:inline">{full}</span>
+    </>
+  )
+}
 
 const METHODS: Record<string, { label: string; color: string }> = {
   cash: { label: "Cash", color: "bg-emerald-500" },
@@ -80,6 +93,19 @@ const CHECKS: Record<string, string> = {
   advance: "Advances given in Staff match Advances in Expenses",
   purchase: "Deliveries in Restock match Restock in Expenses",
   method: "Every paid order has a payment method",
+}
+
+// A red bordered button that jumps to another page
+function OpenLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      className="inline-flex h-9 touch-manipulation items-center gap-1.5 rounded-full border border-red-300 px-4 text-sm font-semibold text-red-600 transition-colors hover:bg-red-50 active:bg-red-100"
+    >
+      {children}
+      <span aria-hidden>→</span>
+    </a>
+  )
 }
 
 function Bubble({ icon: Icon, className }: { icon: LucideIcon; className: string }) {
@@ -137,7 +163,7 @@ function BarRow({
   linkLabel?: string
 }) {
   return (
-    <li className="space-y-1.5">
+    <li className="space-y-2">
       <div className="flex items-center justify-between gap-3">
         <span className="flex min-w-0 items-center gap-2">
           <span className={cn("size-2.5 shrink-0 rounded-full", color)} />
@@ -151,16 +177,41 @@ function BarRow({
       <div className="h-2 overflow-hidden rounded-full bg-neutral-100">
         <div className={cn("h-full rounded-full", color)} style={{ width: `${pct}%` }} />
       </div>
-      {href && linkLabel && (
-        <a href={href} className="inline-block text-xs font-semibold text-red-600">
-          {linkLabel} →
-        </a>
-      )}
+      {href && linkLabel && <OpenLink href={href}>{linkLabel}</OpenLink>}
     </li>
   )
 }
 
-// One bar that shows where the money you took in went, ending with what is left over
+function Tile({
+  icon,
+  bubble,
+  bg,
+  label,
+  value,
+  valueClass,
+  hint,
+}: {
+  icon: LucideIcon
+  bubble: string
+  bg: string
+  label: string
+  value: string
+  valueClass: string
+  hint: string
+}) {
+  return (
+    <div className={cn("flex items-center gap-3 rounded-2xl p-3.5 ring-1 ring-inset", bg)}>
+      <Bubble icon={icon} className={bubble} />
+      <div className="min-w-0">
+        <div className="text-xs font-medium text-neutral-500">{label}</div>
+        <div className={cn("truncate text-xl font-bold tabular-nums", valueClass)}>{value}</div>
+        <div className="truncate text-xs text-neutral-500">{hint}</div>
+      </div>
+    </div>
+  )
+}
+
+// One bar that shows where the money went, with the share of each part in big numbers
 function Flow({ d }: { d: MoneyMonth }) {
   const { t } = useTranslation()
   const denom = Math.max(d.income.totalCents, d.outgoing.totalCents)
@@ -180,46 +231,53 @@ function Flow({ d }: { d: MoneyMonth }) {
           {
             key: "left",
             label: t("mo.leftOver", { defaultValue: "Left over (profit)" }),
-            color: "bg-lime-400",
+            color: "bg-lime-500",
             cents: leftover,
           },
         ]
       : []),
   ]
   const over = d.outgoing.totalCents - d.income.totalCents
+  const pct = (cents: number) => {
+    const p = (cents / denom) * 100
+    return p > 0 && p < 1 ? "<1%" : `${Math.round(p)}%`
+  }
 
   return (
     <Section
       icon={Coins}
       tint="bg-amber-100 text-amber-700"
-      title={t("mo.flowTitle", { defaultValue: "Where your sales went" })}
+      title={
+        d.income.totalCents > 0
+          ? t("mo.flowTitle", { defaultValue: "Where your sales went" })
+          : t("mo.flowTitle2", { defaultValue: "Where your money went" })
+      }
       hint={t("mo.flowSub", {
-        defaultValue: "Everything you took in, split by where it was spent. Green is what you keep.",
+        defaultValue: "Each colour is one place the money went. Green is what you keep.",
       })}
     >
-      <div className="flex h-5 gap-0.5 overflow-hidden rounded-full bg-neutral-100">
+      <div className="flex h-4 gap-0.5 overflow-hidden rounded-full bg-neutral-100 sm:h-5">
         {parts.map((p) => (
           <div
             key={p.key}
             className={cn("h-full first:rounded-l-full last:rounded-r-full", p.color)}
-            style={{ width: `${(p.cents / denom) * 100}%` }}
+            style={{ width: `${(p.cents / denom) * 100}%`, minWidth: "6px" }}
             title={`${p.label} ${rs(p.cents)}`}
           />
         ))}
       </div>
-      <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
+      <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
         {parts.map((p) => (
-          <li key={p.key} className="flex items-center justify-between gap-3 text-sm">
-            <span className="flex min-w-0 items-center gap-2">
+          <li
+            key={p.key}
+            className="min-w-0 rounded-2xl bg-neutral-50 p-3 ring-1 ring-inset ring-black/5"
+          >
+            <div className="flex items-center gap-2 text-sm font-medium text-neutral-700">
               <span className={cn("size-3 shrink-0 rounded-sm", p.color)} />
               <span className="truncate">{p.label}</span>
-            </span>
-            <span className="shrink-0 font-semibold tabular-nums">
-              {rs(p.cents)}{" "}
-              <span className="text-xs font-normal text-neutral-500">
-                · {Math.round((p.cents / denom) * 100)}%
-              </span>
-            </span>
+            </div>
+            <div className="mt-1.5 text-3xl font-bold tabular-nums leading-none">{pct(p.cents)}</div>
+            <div className="mt-1 truncate text-sm tabular-nums text-neutral-500">{rs(p.cents)}</div>
           </li>
         ))}
       </ul>
@@ -270,6 +328,7 @@ export default function MoneyPage() {
   const maxProfit = d
     ? Math.max(1, ...d.trend.map((p) => Math.abs(p.incomeCents - p.outgoingCents)))
     : 1
+  const better = d ? d.profitCents >= d.prev.profitCents : true
 
   return (
     <div className="w-full space-y-4">
@@ -290,7 +349,7 @@ export default function MoneyPage() {
         >
           <ChevronLeft className="size-4" />
         </Button>
-        <span className="min-w-36 text-center text-sm font-semibold">
+        <span className="min-w-32 text-center text-sm font-semibold sm:min-w-36">
           {monthLabel(month, locale)}
         </span>
         <Button
@@ -320,111 +379,98 @@ export default function MoneyPage() {
       {d && (
         <>
           {/* ---------- 1. The answer: profit ---------- */}
-          <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-neutral-900 via-neutral-900 to-neutral-800 text-white shadow-lg">
-            <div className="relative p-5 sm:p-7">
-              <div className="pointer-events-none absolute -right-16 -top-16 size-56 rounded-full bg-red-600/25 blur-3xl" />
-              <div className="relative">
-                <div className="text-sm font-medium text-white/60">
+          <Surface className="overflow-hidden">
+            <div
+              className={cn(
+                "p-5 sm:p-7",
+                d.profitCents >= 0
+                  ? "bg-gradient-to-br from-emerald-50 via-white to-white"
+                  : "bg-gradient-to-br from-red-50 via-white to-white"
+              )}
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="text-sm font-medium text-neutral-500">
                   {t("mo.profitTitle", {
                     defaultValue: "Profit in {{month}}",
                     month: monthLabel(month, locale),
                   })}
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-3">
-                  <span
-                    className={cn(
-                      "text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl",
-                      d.profitCents >= 0 ? "text-emerald-300" : "text-red-300"
-                    )}
-                  >
-                    {signed(d.profitCents)}
-                  </span>
-                  {d.prev.incomeCents + d.prev.outgoingCents > 0 && (
-                    <span
-                      className={cn(
-                        "rounded-full px-2.5 py-1 text-xs font-semibold",
-                        d.profitCents >= d.prev.profitCents
-                          ? "bg-emerald-400/15 text-emerald-300"
-                          : "bg-red-400/15 text-red-300"
-                      )}
-                    >
-                      {d.profitCents >= d.prev.profitCents ? "▲" : "▼"}{" "}
-                      {rs(Math.abs(d.profitCents - d.prev.profitCents))}{" "}
-                      {d.profitCents >= d.prev.profitCents
-                        ? t("mo.better", { defaultValue: "better than" })
-                        : t("mo.worse", { defaultValue: "worse than" })}{" "}
-                      {shortMonth(d.prev.month)}
-                    </span>
-                  )}
-                </div>
-                <p className="mt-3 max-w-xl text-sm text-white/70">
-                  {t("mo.summary", {
-                    defaultValue: "In {{month}} you took in {{income}} and spent {{spent}}.",
-                    month: monthLabel(month, locale),
-                    income: rs(d.income.totalCents),
-                    spent: rs(d.outgoing.totalCents),
-                  })}
-                </p>
                 {month === colomboMonth() && (
-                  <div className="mt-4 inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-sm">
-                    <span className="size-2 animate-pulse rounded-full bg-emerald-400" />
-                    <span className="text-white/70">
+                  <span className="inline-flex items-center gap-2 rounded-full bg-white px-3 py-1 text-sm shadow-sm ring-1 ring-black/10">
+                    <span className="size-2 animate-pulse rounded-full bg-emerald-500" />
+                    <span className="text-neutral-500">
                       {t("mo.today", { defaultValue: "Today so far" })}
                     </span>
                     <span className="font-semibold tabular-nums">{rs(d.today.salesCents)}</span>
-                    <span className="text-white/50">
-                      · {t("mo.todayOrders", { defaultValue: "{{n}} paid orders", n: d.today.orders })}
-                    </span>
-                  </div>
+                  </span>
                 )}
               </div>
-            </div>
-            <div className="grid grid-cols-3 gap-px border-t border-white/10 bg-white/10">
-              <div className="bg-neutral-900/90 p-4 sm:p-5">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-white/60">
-                  <TrendingUp className="size-3.5 text-emerald-300" />
-                  {t("mo.in", { defaultValue: "Money in" })}
-                </div>
-                <div className="mt-1 text-[15px] font-semibold tabular-nums text-emerald-300 sm:text-xl">
-                  {rs(d.income.totalCents)}
-                </div>
-                <div className="mt-0.5 text-xs text-white/50">
-                  {t("mo.inHint", { defaultValue: "{{n}} paid orders", n: d.income.orders })}
-                </div>
-              </div>
-              <div className="bg-neutral-900/90 p-4 sm:p-5">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-white/60">
-                  <TrendingDown className="size-3.5 text-red-300" />
-                  {t("mo.out", { defaultValue: "Money out" })}
-                </div>
-                <div className="mt-1 text-[15px] font-semibold tabular-nums text-red-300 sm:text-xl">
-                  {rs(d.outgoing.totalCents)}
-                </div>
-                <div className="mt-0.5 text-xs text-white/50">
-                  {t("mo.outHint", {
-                    defaultValue: "{{paid}} paid already",
-                    paid: rs(d.outgoing.paidCents),
-                  })}
-                </div>
-              </div>
-              <div className="bg-neutral-900/90 p-4 sm:p-5">
-                <div className="text-xs font-medium text-white/60">
-                  {t("mo.stillToPay", { defaultValue: "Still to pay" })}
-                </div>
-                <div
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <span
                   className={cn(
-                    "mt-1 text-[15px] font-semibold tabular-nums sm:text-xl",
-                    d.outgoing.unpaidCents > 0 ? "text-amber-300" : "text-white/40"
+                    "text-4xl font-bold tracking-tight tabular-nums sm:text-5xl",
+                    d.profitCents >= 0 ? "text-emerald-700" : "text-red-600"
                   )}
                 >
-                  {rs(d.outgoing.unpaidCents)}
-                </div>
-                <div className="mt-0.5 text-xs text-white/50">
-                  {t("mo.stillHint", { defaultValue: "Bills not paid yet" })}
-                </div>
+                  {signed(d.profitCents)}
+                </span>
+                {d.prev.incomeCents + d.prev.outgoingCents > 0 && (
+                  <span
+                    className={cn(
+                      "rounded-full px-2.5 py-1 text-xs font-semibold",
+                      better ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-700"
+                    )}
+                  >
+                    {better ? "▲" : "▼"} {rs(Math.abs(d.profitCents - d.prev.profitCents))}{" "}
+                    {better
+                      ? t("mo.better", { defaultValue: "better than" })
+                      : t("mo.worse", { defaultValue: "worse than" })}{" "}
+                    {shortMonth(d.prev.month)}
+                  </span>
+                )}
               </div>
+              <p className="mt-3 max-w-xl text-sm text-neutral-600">
+                {t("mo.summary", {
+                  defaultValue: "In {{month}} you took in {{income}} and spent {{spent}}.",
+                  month: monthLabel(month, locale),
+                  income: rs(d.income.totalCents),
+                  spent: rs(d.outgoing.totalCents),
+                })}
+              </p>
             </div>
-          </div>
+            <div className="grid gap-2.5 border-t border-black/5 p-3 sm:grid-cols-3 sm:p-4">
+              <Tile
+                icon={TrendingUp}
+                bubble="bg-emerald-100 text-emerald-700"
+                bg="bg-emerald-50/60 ring-emerald-100"
+                label={t("mo.in", { defaultValue: "Money in" })}
+                value={rs(d.income.totalCents)}
+                valueClass="text-emerald-700"
+                hint={t("mo.inHint", { defaultValue: "{{n}} paid orders", n: d.income.orders })}
+              />
+              <Tile
+                icon={TrendingDown}
+                bubble="bg-red-100 text-red-700"
+                bg="bg-red-50/60 ring-red-100"
+                label={t("mo.out", { defaultValue: "Money out" })}
+                value={rs(d.outgoing.totalCents)}
+                valueClass="text-red-600"
+                hint={t("mo.outHint", {
+                  defaultValue: "{{paid}} paid already",
+                  paid: rs(d.outgoing.paidCents),
+                })}
+              />
+              <Tile
+                icon={Coins}
+                bubble="bg-amber-100 text-amber-700"
+                bg="bg-amber-50/70 ring-amber-100"
+                label={t("mo.stillToPay", { defaultValue: "Still to pay" })}
+                value={rs(d.outgoing.unpaidCents)}
+                valueClass={d.outgoing.unpaidCents > 0 ? "text-amber-700" : "text-neutral-400"}
+                hint={t("mo.stillHint", { defaultValue: "Bills not paid yet" })}
+              />
+            </div>
+          </Surface>
 
           {d.partial && (
             <p className="rounded-xl bg-sky-50 px-4 py-3 text-sm text-sky-900">
@@ -461,22 +507,24 @@ export default function MoneyPage() {
               ) : (
                 <div className="space-y-5">
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-2xl bg-neutral-50 p-3">
-                      <div className="text-lg font-semibold tabular-nums">{d.income.orders}</div>
+                    <div className="min-w-0 rounded-2xl bg-neutral-50 p-2.5 sm:p-3">
+                      <div className="text-base font-semibold tabular-nums sm:text-lg">
+                        {d.income.orders}
+                      </div>
                       <div className="text-xs text-neutral-500">
                         {t("mo.orders", { defaultValue: "Orders" })}
                       </div>
                     </div>
-                    <div className="rounded-2xl bg-neutral-50 p-3">
-                      <div className="text-lg font-semibold tabular-nums">
+                    <div className="min-w-0 rounded-2xl bg-neutral-50 p-2.5 sm:p-3">
+                      <div className="truncate text-base font-semibold tabular-nums sm:text-lg">
                         {rs(d.income.avgCents)}
                       </div>
-                      <div className="text-xs text-neutral-500">
+                      <div className="truncate text-xs text-neutral-500">
                         {t("mo.avg", { defaultValue: "Average order" })}
                       </div>
                     </div>
-                    <div className="rounded-2xl bg-emerald-50 p-3">
-                      <div className="text-lg font-semibold tabular-nums text-emerald-700">
+                    <div className="min-w-0 rounded-2xl bg-emerald-50 p-2.5 sm:p-3">
+                      <div className="truncate text-base font-semibold tabular-nums text-emerald-700 sm:text-lg">
                         {rs(d.income.totalCents)}
                       </div>
                       <div className="text-xs text-neutral-500">
@@ -539,7 +587,7 @@ export default function MoneyPage() {
                   {t("mo.noSpend", { defaultValue: "Nothing spent in this month yet." })}
                 </p>
               ) : (
-                <ul className="space-y-4">
+                <ul className="space-y-5">
                   {d.outgoing.bySource.map((s) => {
                     const meta = SOURCES[s.source]
                     return (
@@ -558,25 +606,22 @@ export default function MoneyPage() {
                 </ul>
               )}
               {d.outgoing.unpaidCents > 0 && (
-                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                <div className="space-y-2 rounded-2xl border-2 border-amber-300 bg-amber-50 p-4">
                   <div className="text-sm font-semibold text-amber-900">
                     {t("mo.unpaidBanner", {
                       defaultValue: "{{amount}} still to pay",
                       amount: rs(d.outgoing.unpaidCents),
                     })}
                   </div>
-                  <p className="mt-0.5 text-sm text-amber-800">
+                  <p className="text-sm text-amber-800">
                     {t("mo.unpaidHelp", {
                       defaultValue:
                         "These bills are already counted above. Open Expenses and press Pay when you pay them.",
                     })}
                   </p>
-                  <a
-                    href="#/expenses"
-                    className="mt-1.5 inline-block text-sm font-semibold text-red-600"
-                  >
-                    {t("mo.link.manual", { defaultValue: "Open Expenses" })} →
-                  </a>
+                  <OpenLink href="#/expenses">
+                    {t("mo.link.manual", { defaultValue: "Open Expenses" })}
+                  </OpenLink>
                 </div>
               )}
             </Section>
@@ -584,51 +629,51 @@ export default function MoneyPage() {
 
           {/* ---------- 4. What you own ---------- */}
           <div className="grid gap-4 sm:grid-cols-2">
-            <Surface className="flex items-start gap-3 p-4 sm:p-5">
-              <Bubble icon={Boxes} className="bg-sky-100 text-sky-700" />
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-neutral-500">
-                  {t("mo.stockValue", { defaultValue: "Stock on the shelves" })}
+            <Surface className="space-y-3 p-4 sm:p-5">
+              <div className="flex items-start gap-3">
+                <Bubble icon={Boxes} className="bg-sky-100 text-sky-700" />
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-neutral-500">
+                    {t("mo.stockValue", { defaultValue: "Stock on the shelves" })}
+                  </div>
+                  <div className="mt-0.5 text-xl font-bold tabular-nums">
+                    {rs(d.stock.valueCents)}
+                  </div>
+                  <p className="mt-1 text-sm text-neutral-500">
+                    {t("mo.stockHelp", {
+                      defaultValue: "Money sitting in ingredients right now, at what you paid.",
+                    })}
+                  </p>
                 </div>
-                <div className="mt-0.5 text-xl font-semibold tabular-nums">
-                  {rs(d.stock.valueCents)}
-                </div>
-                <p className="mt-1 text-sm text-neutral-500">
-                  {t("mo.stockHelp", {
-                    defaultValue: "Money sitting in ingredients right now, at what you paid.",
-                  })}
-                </p>
-                <a href="#/stock" className="mt-1.5 inline-block text-xs font-semibold text-red-600">
-                  {t("mo.link.stock", { defaultValue: "Open Stock" })} →
-                </a>
               </div>
+              <OpenLink href="#/stock">{t("mo.link.stock", { defaultValue: "Open Stock" })}</OpenLink>
             </Surface>
-            <Surface className="flex items-start gap-3 p-4 sm:p-5">
-              <Bubble icon={Trash2} className="bg-red-100 text-red-700" />
-              <div className="min-w-0">
-                <div className="text-xs font-medium text-neutral-500">
-                  {t("mo.wasted", { defaultValue: "Food thrown away this month" })}
+            <Surface className="space-y-3 p-4 sm:p-5">
+              <div className="flex items-start gap-3">
+                <Bubble icon={Trash2} className="bg-red-100 text-red-700" />
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-neutral-500">
+                    {t("mo.wasted", { defaultValue: "Food thrown away this month" })}
+                  </div>
+                  <div
+                    className={cn(
+                      "mt-0.5 text-xl font-bold tabular-nums",
+                      d.stock.wastedCents > 0 && "text-red-600"
+                    )}
+                  >
+                    {rs(d.stock.wastedCents)}
+                  </div>
+                  <p className="mt-1 text-sm text-neutral-500">
+                    {t("mo.wastedHelp", {
+                      defaultValue:
+                        "Already inside your restock cost. Shown so you can see the loss.",
+                    })}
+                  </p>
                 </div>
-                <div
-                  className={cn(
-                    "mt-0.5 text-xl font-semibold tabular-nums",
-                    d.stock.wastedCents > 0 && "text-red-600"
-                  )}
-                >
-                  {rs(d.stock.wastedCents)}
-                </div>
-                <p className="mt-1 text-sm text-neutral-500">
-                  {t("mo.wastedHelp", {
-                    defaultValue: "Already inside your restock cost. Shown so you can see the loss.",
-                  })}
-                </p>
-                <a
-                  href="#/wastage"
-                  className="mt-1.5 inline-block text-xs font-semibold text-red-600"
-                >
-                  {t("mo.link.wastage", { defaultValue: "Open Wastage" })} →
-                </a>
               </div>
+              <OpenLink href="#/wastage">
+                {t("mo.link.wastage", { defaultValue: "Open Wastage" })}
+              </OpenLink>
             </Surface>
           </div>
 
@@ -661,7 +706,10 @@ export default function MoneyPage() {
               </button>
               {showDays && (
                 <div className="border-t border-black/5">
-                  <div className="grid grid-cols-[1.2fr_1fr_1fr_1fr] gap-2 bg-neutral-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-neutral-500 sm:px-5">
+                  <p className="px-4 pt-2 text-xs text-neutral-500 sm:hidden">
+                    {t("mo.inRs", { defaultValue: "Amounts are in Rs." })}
+                  </p>
+                  <div className="mt-2 grid grid-cols-[1.1fr_1fr_1fr_1fr] gap-2 bg-neutral-50 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 sm:px-5 sm:text-xs">
                     <span>{t("mo.colDay", { defaultValue: "Day" })}</span>
                     <span className="text-right">{t("mo.in", { defaultValue: "Money in" })}</span>
                     <span className="text-right">{t("mo.out", { defaultValue: "Money out" })}</span>
@@ -673,14 +721,14 @@ export default function MoneyPage() {
                       return (
                         <li
                           key={x.day}
-                          className="grid grid-cols-[1.2fr_1fr_1fr_1fr] gap-2 px-4 py-2.5 text-sm sm:px-5"
+                          className="grid grid-cols-[1.1fr_1fr_1fr_1fr] gap-2 px-4 py-2.5 text-[13px] sm:px-5 sm:text-sm"
                         >
                           <span className="font-medium">{dayLabel(x.day)}</span>
                           <span className="text-right tabular-nums text-emerald-700">
-                            {rs(x.incomeCents)}
+                            <Amt cents={x.incomeCents} />
                           </span>
                           <span className="text-right tabular-nums text-red-600">
-                            {rs(x.outgoingCents)}
+                            <Amt cents={x.outgoingCents} />
                           </span>
                           <span
                             className={cn(
@@ -688,7 +736,7 @@ export default function MoneyPage() {
                               net < 0 && "text-red-600"
                             )}
                           >
-                            {signed(net)}
+                            <Amt cents={net} sign />
                           </span>
                         </li>
                       )
@@ -714,7 +762,10 @@ export default function MoneyPage() {
                 </p>
               </div>
             </div>
-            <div className="grid grid-cols-[1.1fr_1fr_1fr_1fr] gap-2 border-t border-black/5 bg-neutral-50 px-4 py-2 text-xs font-semibold uppercase tracking-wide text-neutral-500 sm:px-5">
+            <p className="px-4 pb-2 text-xs text-neutral-500 sm:hidden">
+              {t("mo.inRs", { defaultValue: "Amounts are in Rs." })}
+            </p>
+            <div className="grid grid-cols-[1fr_1fr_1fr_1fr] gap-2 border-t border-black/5 bg-neutral-50 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 sm:px-5 sm:text-xs">
               <span>{t("mo.colMonth", { defaultValue: "Month" })}</span>
               <span className="text-right">{t("mo.in", { defaultValue: "Money in" })}</span>
               <span className="text-right">{t("mo.out", { defaultValue: "Money out" })}</span>
@@ -731,14 +782,18 @@ export default function MoneyPage() {
                       type="button"
                       onClick={() => setMonth(p.month)}
                       className={cn(
-                        "grid w-full touch-manipulation grid-cols-[1.1fr_1fr_1fr_1fr] gap-x-2 gap-y-1.5 px-4 py-3 text-left text-sm sm:px-5",
+                        "grid w-full touch-manipulation grid-cols-[1fr_1fr_1fr_1fr] gap-x-2 gap-y-1.5 px-4 py-3 text-left text-[13px] sm:px-5 sm:text-sm",
                         on && "bg-red-50/70",
                         empty && "opacity-50"
                       )}
                     >
                       <span className="font-semibold">{shortMonth(p.month)}</span>
-                      <span className="text-right tabular-nums">{rs(p.incomeCents)}</span>
-                      <span className="text-right tabular-nums">{rs(p.outgoingCents)}</span>
+                      <span className="text-right tabular-nums">
+                        <Amt cents={p.incomeCents} />
+                      </span>
+                      <span className="text-right tabular-nums">
+                        <Amt cents={p.outgoingCents} />
+                      </span>
                       <span
                         className={cn(
                           "text-right font-semibold tabular-nums",
@@ -746,7 +801,7 @@ export default function MoneyPage() {
                           profit < 0 && "text-red-600"
                         )}
                       >
-                        {empty ? "-" : signed(profit)}
+                        {empty ? "-" : <Amt cents={profit} sign />}
                       </span>
                       {!empty && (
                         <span className="col-span-4 block h-1 overflow-hidden rounded-full bg-neutral-100">
@@ -775,9 +830,11 @@ export default function MoneyPage() {
                   <div className="flex items-center gap-3">
                     <Bubble
                       icon={ShieldCheck}
-                      className={bad === 0 ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}
+                      className={
+                        bad === 0 ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"
+                      }
                     />
-                    <div>
+                    <div className="min-w-0">
                       <h2 className="text-base font-semibold leading-tight">
                         {t("mo.checkTitle", { defaultValue: "Books check" })}
                       </h2>

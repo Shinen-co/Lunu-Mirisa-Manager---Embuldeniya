@@ -1,7 +1,7 @@
 import { Hono } from "hono"
 import type { Role } from "../db/schema"
 import { requireRole, type AuthEnv } from "../lib/auth"
-import { HIDE_BOSS_PAY } from "./expenses"
+import { HIDE_BOSS_PAY, clearOldCancelled } from "./expenses"
 
 export const moneyRoutes = new Hono<AuthEnv>()
 
@@ -31,6 +31,7 @@ moneyRoutes.get("/", requireRole(BOSS), async (c) => {
   const thisMonth = today.slice(0, 7)
   const month = c.req.query("month") ?? thisMonth
   if (!validMonth(month)) return c.json({ error: "bad_request" }, 400)
+  await clearOldCancelled(d1)
   const owner = actor.role === "owner"
   const hide = owner ? "" : HIDE_BOSS_PAY
 

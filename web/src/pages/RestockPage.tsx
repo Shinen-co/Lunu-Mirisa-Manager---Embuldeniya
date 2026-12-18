@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronDown, ChevronLeft, ChevronRight, Plus, Truck } from "lucide-react"
+import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, Truck } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { DeliveryDialog } from "@/components/stock/DeliveryDialog"
+import { EditDeliveryDialog } from "@/components/stock/EditDeliveryDialog"
 import { SupplierDialog } from "@/components/stock/SupplierDialog"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -33,6 +34,7 @@ import { cn } from "@/lib/utils"
 type DialogState =
   | { kind: "delivery" }
   | { kind: "supplier"; supplier: Supplier | null }
+  | { kind: "edit"; purchase: Purchase }
   | { kind: "cancel"; purchase: Purchase }
   | null
 
@@ -334,6 +336,18 @@ export default function RestockPage() {
                               </li>
                             ))}
                           </ul>
+                          {p.status === "active" && (
+                            <div className="pb-1">
+                              <Button
+                                variant="outline"
+                                className="h-10 rounded-full border-red-300 px-5 text-red-600 hover:bg-red-50"
+                                onClick={() => setDialog({ kind: "edit", purchase: p })}
+                              >
+                                <Pencil className="size-4" />
+                                {t("restock.editDelivery", { defaultValue: "Edit delivery" })}
+                              </Button>
+                            </div>
+                          )}
                           <div className="flex items-center justify-between gap-3 pt-1 text-xs text-neutral-400">
                             <span>
                               {p.invoiceNo ? `#${p.invoiceNo} · ` : ""}
@@ -440,6 +454,16 @@ export default function RestockPage() {
           key={dialog.supplier?.id ?? "new"}
           token={token}
           supplier={dialog.supplier}
+          onClose={close}
+        />
+      )}
+      {dialog?.kind === "edit" && (
+        <EditDeliveryDialog
+          key={dialog.purchase.id}
+          token={token}
+          purchase={dialog.purchase}
+          suppliers={activeSuppliers}
+          items={activeItems}
           onClose={close}
         />
       )}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ChevronLeft, ChevronRight, Plus, Wallet } from "lucide-react"
+import { Archive, ArrowLeft, ChevronLeft, ChevronRight, Plus, Wallet } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { TrendChart } from "@/components/expenses/TrendChart"
 import { Pills } from "@/components/team/TeamDialogs"
@@ -151,7 +151,10 @@ function BillDialog({
     amountCents: cents ?? 0,
     spentOn: date,
   })
-  const refresh = () => qc.invalidateQueries({ queryKey: ["expenses"] })
+  const refresh = async () => {
+    await qc.invalidateQueries({ queryKey: ["expenses"] })
+    await qc.invalidateQueries({ queryKey: ["money"] })
+  }
 
   const add = useMutation({
     mutationFn: () =>
@@ -335,7 +338,7 @@ function BillDialog({
           {error && <p className="text-sm text-red-600">{error}</p>}
 
           {editing ? (
-            <div className="space-y-2 pt-1">
+            <DialogFooter className="flex-col items-stretch gap-2 sm:flex-col sm:items-stretch sm:justify-start">
               {dirty && (
                 <Button
                   type="submit"
@@ -366,7 +369,7 @@ function BillDialog({
               >
                 {t("ex.cancelBill", { defaultValue: "Cancel bill" })}
               </Button>
-            </div>
+            </DialogFooter>
           ) : (
             <DialogFooter>
               <Button type="button" variant="outline" onClick={onClose}>
@@ -408,6 +411,7 @@ function CancelBillDialog({
     mutationFn: () => voidExpense(token, item.id, reason.trim() || undefined),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["expenses"] })
+      await qc.invalidateQueries({ queryKey: ["money"] })
       onClose()
     },
     onError: (err) => setError(errText(err)),
@@ -419,9 +423,9 @@ function CancelBillDialog({
         <DialogHeader>
           <DialogTitle>{t("ex.cancelTitle", { defaultValue: "Cancel this bill?" })}</DialogTitle>
           <p className="text-sm text-neutral-600">
-            {t("ex.cancelText", {
+            {t("ex.cancelText2", {
               defaultValue:
-                "It leaves the month's total but stays in the list as cancelled, so the history is kept.",
+                "It leaves the month's total and moves to the Cancelled archive. Cancelled items are cleared when the next month starts.",
             })}
           </p>
         </DialogHeader>
@@ -458,6 +462,129 @@ function CancelBillDialog({
   )
 }
 
+// ---------- One line in the list ----------
+
+function Row({
+  i,
+  archived,
+  open,
+  onToggle,
+  onEdit,
+  onVoid,
+}: {
+  i: ExpenseItem
+  archived: boolean
+  open: boolean
+  onToggle: () => void
+  onEdit: () => void
+  onVoid: () => void
+}) {
+  const { t } = useTranslation()
+  const catLabel = t(`ex.cat.${i.category}`, { defaultValue: i.category })
+  const srcKey = (i.sourceType in SOURCE ? i.sourceType : "manual") as keyof typeof SOURCE
+  const src = SOURCE[srcKey]
+  const unpaid = !archived && !i.paid
+
+  return (
+    <li
+      className={cn(
+        archived && "opacity-75",
+        unpaid && "border-l-4 border-amber-500 bg-amber-50 ring-1 ring-inset ring-amber-200"
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => (i.canEdit ? onEdit() : onToggle())}
+        className="flex w-full touch-manipulation items-center gap-3 px-3 py-3 text-left sm:px-5"
+      >
+        <span
+          className={cn(
+            "flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white",
+            catDot(i.category)
+          )}
+        >
+          {catLabel.charAt(0).toUpperCase()}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-base font-semibold">
+            {i.description ?? i.category}
+          </span>
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-neutral-500">
+            <span>{catLabel}</span>
+            <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-semibold", src.cls)}>
+              {t(`ex.src.${srcKey}`, { defaultValue: src.label })}
+            </span>
+            {i.supplierName && <span className="hidden sm:inline">{i.supplierName}</span>}
+          </span>
+        </span>
+        <span className="shrink-0 text-right">
+          <span
+            className={cn(
+              "block text-lg font-semibold tabular-nums",
+              archived && "line-through"
+            )}
+          >
+            {rs(i.amountCents)}
+          </span>
+          {archived ? (
+            <span className="mt-0.5 inline-block rounded-full bg-neutral-200 px-2.5 py-0.5 text-xs font-semibold text-neutral-700">
+              {t("ex.cancelled", { defaultValue: "Cancelled" })}
+            </span>
+          ) : unpaid ? (
+            <span className="mt-0.5 inline-block rounded-full bg-amber-500 px-2.5 py-0.5 text-xs font-bold text-white">
+              {i.canEdit
+                ? t("ex.unpaidTap", { defaultValue: "UNPAID · tap to pay" })
+                : t("ex.unpaidOnly", { defaultValue: "UNPAID" })}
+            </span>
+          ) : null}
+        </span>
+      </button>
+
+      {open && !i.canEdit && (
+        <div className="space-y-2 border-t border-dashed border-neutral-300 bg-white/70 px-4 py-3 sm:px-5">
+          <div className="text-sm text-neutral-500">
+            {t("ex.addedBy", { defaultValue: "Added by {{name}}", name: i.createdByName })}
+          </div>
+          {archived && (
+            <p className="text-sm italic text-neutral-500">
+              {t("ex.cancelledBy", {
+                defaultValue: "Cancelled by {{name}}",
+                name: i.voidedByName ?? "",
+              })}
+              {i.voidReason ? `: ${i.voidReason}` : ""}
+            </p>
+          )}
+          {!archived && unpaid && !i.canVoid && (
+            <p className="text-sm font-medium text-amber-800">
+              {t("ex.unpaidFixAtSource", {
+                defaultValue:
+                  "This delivery is not paid yet. Open Restock, tap the delivery and press Edit delivery to mark it paid.",
+              })}
+            </p>
+          )}
+          {!archived && !i.canVoid && (
+            <p className="text-sm text-neutral-500">
+              {t("ex.cancelAtSource", {
+                defaultValue:
+                  "To cancel this, undo it where it was made: Staff for salaries and advances, Restock for deliveries.",
+              })}
+            </p>
+          )}
+          {!archived && i.canVoid && (
+            <Button
+              variant="outline"
+              className="h-10 rounded-full px-5 text-red-700"
+              onClick={onVoid}
+            >
+              {t("ex.cancelBill", { defaultValue: "Cancel bill" })}
+            </Button>
+          )}
+        </div>
+      )}
+    </li>
+  )
+}
+
 // ---------- The page ----------
 
 export default function ExpensesPage() {
@@ -470,6 +597,7 @@ export default function ExpensesPage() {
   const [filter, setFilter] = useState("all")
   const [openId, setOpenId] = useState<string | null>(null)
   const [dialog, setDialog] = useState<DialogState>(null)
+  const [showCancelled, setShowCancelled] = useState(false)
 
   const query = useQuery({
     queryKey: ["expenses", month],
@@ -489,12 +617,11 @@ export default function ExpensesPage() {
   const catKeys = data ? data.categories.map((c) => c.category) : []
   const activeFilter =
     filter === "all" || filter === "unpaid" || catKeys.includes(filter) ? filter : "all"
-  const shown = (data?.items ?? []).filter((i) =>
-    activeFilter === "all"
-      ? true
-      : activeFilter === "unpaid"
-        ? i.status === "active" && !i.paid
-        : i.category === activeFilter
+  const live = (data?.items ?? []).filter((i) => i.status === "active")
+  const cancelled = (data?.items ?? []).filter((i) => i.status === "void")
+  const unpaidCount = live.filter((i) => !i.paid).length
+  const shown = live.filter((i) =>
+    activeFilter === "all" ? true : activeFilter === "unpaid" ? !i.paid : i.category === activeFilter
   )
 
   const dayMap = new Map<string, ExpenseItem[]>()
@@ -534,27 +661,51 @@ export default function ExpensesPage() {
         }
       />
 
-      <div className="flex items-center gap-1">
-        <Button
-          variant="outline"
-          size="icon"
-          className="size-9 rounded-full"
-          aria-label="‹"
-          onClick={() => goMonth(shiftMonth(month, -1))}
-        >
-          <ChevronLeft className="size-4" />
-        </Button>
-        <span className="min-w-36 text-center font-semibold">{monthLabel(month, locale)}</span>
-        <Button
-          variant="outline"
-          size="icon"
-          className="size-9 rounded-full"
-          aria-label="›"
-          disabled={month >= colomboMonth()}
-          onClick={() => goMonth(shiftMonth(month, 1))}
-        >
-          <ChevronRight className="size-4" />
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1">
+          <Button
+            variant="outline"
+            size="icon"
+            className="size-9 rounded-full"
+            aria-label="‹"
+            onClick={() => goMonth(shiftMonth(month, -1))}
+          >
+            <ChevronLeft className="size-4" />
+          </Button>
+          <span className="min-w-32 text-center font-semibold sm:min-w-36">
+            {monthLabel(month, locale)}
+          </span>
+          <Button
+            variant="outline"
+            size="icon"
+            className="size-9 rounded-full"
+            aria-label="›"
+            disabled={month >= colomboMonth()}
+            onClick={() => goMonth(shiftMonth(month, 1))}
+          >
+            <ChevronRight className="size-4" />
+          </Button>
+        </div>
+        {data && (
+          <Button
+            variant="outline"
+            className={cn(
+              "h-9 rounded-full px-3.5",
+              showCancelled && "border-neutral-900 bg-neutral-900 text-white hover:bg-neutral-800 hover:text-white"
+            )}
+            onClick={() => {
+              setShowCancelled(!showCancelled)
+              setOpenId(null)
+            }}
+          >
+            {showCancelled ? <ArrowLeft className="size-4" /> : <Archive className="size-4" />}
+            {showCancelled
+              ? t("ex.backToList", { defaultValue: "Back to bills" })
+              : `${t("ex.cancelledBtn", { defaultValue: "Cancelled" })}${
+                  cancelled.length > 0 ? ` · ${cancelled.length}` : ""
+                }`}
+          </Button>
+        )}
       </div>
 
       {query.isPending && <p className="text-neutral-500">…</p>}
@@ -567,7 +718,40 @@ export default function ExpensesPage() {
         </div>
       )}
 
-      {data && (
+      {data && showCancelled && (
+        <section className="space-y-3">
+          <p className="rounded-xl bg-neutral-100 px-4 py-3 text-sm text-neutral-600">
+            {t("ex.archiveNote", {
+              defaultValue:
+                "Cancelled items for {{month}}. They are cleared automatically when the next month starts. Cancelled salaries and deliveries stay in the Staff and Restock history.",
+              month: monthLabel(month, locale),
+            })}
+          </p>
+          {cancelled.length === 0 ? (
+            <EmptyState icon={<Archive className="size-7 opacity-50" />}>
+              {t("ex.archiveEmpty", { defaultValue: "Nothing was cancelled this month." })}
+            </EmptyState>
+          ) : (
+            <Surface className="overflow-hidden">
+              <ul className="divide-y divide-black/5">
+                {cancelled.map((i) => (
+                  <Row
+                    key={i.id}
+                    i={i}
+                    archived
+                    open={openId === i.id}
+                    onToggle={() => setOpenId(openId === i.id ? null : i.id)}
+                    onEdit={() => undefined}
+                    onVoid={() => undefined}
+                  />
+                ))}
+              </ul>
+            </Surface>
+          )}
+        </section>
+      )}
+
+      {data && !showCancelled && (
         <>
           <TrendChart
             points={data.trend.map((p) => ({ month: p.month, valueCents: p.totalCents }))}
@@ -577,15 +761,45 @@ export default function ExpensesPage() {
             title={t("ex.chartTitle", { defaultValue: "Money out" })}
           />
 
+          {unpaidCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setFilter(activeFilter === "unpaid" ? "all" : "unpaid")}
+              className="flex w-full touch-manipulation items-center justify-between gap-3 rounded-2xl border-2 border-amber-300 bg-amber-50 px-4 py-3 text-left"
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-amber-900">
+                  {t("ex.unpaidBanner", {
+                    defaultValue: "{{n}} unpaid · {{amount}}",
+                    n: unpaidCount,
+                    amount: rs(data.summary.unpaidCents),
+                  })}
+                </span>
+                <span className="block text-xs text-amber-800">
+                  {t("ex.unpaidBannerHelp", {
+                    defaultValue: "Tap a bill in the list to pay it.",
+                  })}
+                </span>
+              </span>
+              <span className="shrink-0 rounded-full bg-amber-500 px-3 py-1 text-xs font-bold text-white">
+                {activeFilter === "unpaid"
+                  ? t("ex.showAll", { defaultValue: "Show all" })
+                  : t("ex.showOnly", { defaultValue: "Show only these" })}
+              </span>
+            </button>
+          )}
+
           <Surface className="flex divide-x divide-black/5 py-3">
-            <div className="flex-1 px-4 sm:px-5">
-              <div className="text-lg font-semibold tabular-nums sm:text-xl">{rs(total)}</div>
+            <div className="min-w-0 flex-1 px-3 sm:px-5">
+              <div className="truncate text-base font-semibold tabular-nums sm:text-xl">
+                {rs(total)}
+              </div>
               <div className="text-xs text-neutral-500">
                 {t("ex.spent", { defaultValue: "Spent this month" })}
               </div>
             </div>
-            <div className="flex-1 px-4 sm:px-5">
-              <div className="text-lg font-semibold tabular-nums sm:text-xl">
+            <div className="flex-1 px-3 sm:px-5">
+              <div className="text-base font-semibold tabular-nums sm:text-xl">
                 {data.summary.count}
               </div>
               <div className="text-xs text-neutral-500">
@@ -593,8 +807,8 @@ export default function ExpensesPage() {
               </div>
             </div>
             {data.summary.unpaidCents > 0 && (
-              <div className="flex-1 px-4 sm:px-5">
-                <div className="text-lg font-semibold tabular-nums text-amber-600 sm:text-xl">
+              <div className="min-w-0 flex-1 px-3 sm:px-5">
+                <div className="truncate text-base font-semibold tabular-nums text-amber-600 sm:text-xl">
                   {rs(data.summary.unpaidCents)}
                 </div>
                 <div className="text-xs text-neutral-500">
@@ -644,7 +858,7 @@ export default function ExpensesPage() {
             </Surface>
           )}
 
-          {data.items.length === 0 ? (
+          {live.length === 0 ? (
             <EmptyState icon={<Wallet className="size-7 opacity-50" />}>
               {t("ex.empty", {
                 defaultValue:
@@ -657,7 +871,7 @@ export default function ExpensesPage() {
                 <Chip active={activeFilter === "all"} onClick={() => setFilter("all")}>
                   {t("stock.all")}
                 </Chip>
-                {data.summary.unpaidCents > 0 && (
+                {unpaidCount > 0 && (
                   <Chip active={activeFilter === "unpaid"} onClick={() => setFilter("unpaid")}>
                     {t("ex.unpaidChip", { defaultValue: "Unpaid" })}
                   </Chip>
@@ -681,9 +895,7 @@ export default function ExpensesPage() {
               )}
 
               {days.map(([day, list]) => {
-                const dayTotal = list
-                  .filter((i) => i.status === "active")
-                  .reduce((sum, i) => sum + i.amountCents, 0)
+                const dayTotal = list.reduce((sum, i) => sum + i.amountCents, 0)
                 return (
                   <section key={day} className="space-y-2">
                     <div className="flex items-baseline justify-between gap-3 px-1">
@@ -696,114 +908,17 @@ export default function ExpensesPage() {
                     </div>
                     <Surface className="overflow-hidden">
                       <ul className="divide-y divide-black/5">
-                        {list.map((i) => {
-                          const open = openId === i.id
-                          const srcKey = (
-                            i.sourceType in SOURCE ? i.sourceType : "manual"
-                          ) as keyof typeof SOURCE
-                          const src = SOURCE[srcKey]
-                          return (
-                            <li
-                              key={i.id}
-                              className={cn(
-                                i.status === "void" && "opacity-60",
-                                i.canEdit && "border-l-4 border-amber-400"
-                              )}
-                            >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  i.canEdit
-                                    ? setDialog({ kind: "bill", item: i })
-                                    : setOpenId(open ? null : i.id)
-                                }
-                                className="flex w-full touch-manipulation items-center gap-3 px-4 py-3 text-left sm:px-5"
-                              >
-                                <span
-                                  className={cn(
-                                    "flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white",
-                                    catDot(i.category)
-                                  )}
-                                >
-                                  {catLabel(i.category).charAt(0).toUpperCase()}
-                                </span>
-                                <span className="min-w-0 flex-1">
-                                  <span className="block truncate text-base font-semibold">
-                                    {i.description ?? i.category}
-                                  </span>
-                                  <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-neutral-500">
-                                    <span>{catLabel(i.category)}</span>
-                                    <span
-                                      className={cn(
-                                        "rounded-full px-2.5 py-0.5 text-xs font-semibold",
-                                        src.cls
-                                      )}
-                                    >
-                                      {t(`ex.src.${srcKey}`, { defaultValue: src.label })}
-                                    </span>
-                                    {i.supplierName && <span>{i.supplierName}</span>}
-                                  </span>
-                                </span>
-                                <span className="shrink-0 text-right">
-                                  <span
-                                    className={cn(
-                                      "block text-lg font-semibold tabular-nums",
-                                      i.status === "void" && "line-through"
-                                    )}
-                                  >
-                                    {rs(i.amountCents)}
-                                  </span>
-                                  {i.status === "void" ? (
-                                    <span className="mt-1 inline-block rounded-full bg-neutral-200 px-2.5 py-0.5 text-xs font-semibold text-neutral-700">
-                                      {t("ex.cancelled", { defaultValue: "Cancelled" })}
-                                    </span>
-                                  ) : !i.paid ? (
-                                    <span className="mt-1 inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-                                      {t("ex.unpaidTap", { defaultValue: "Unpaid · tap to pay" })}
-                                    </span>
-                                  ) : null}
-                                </span>
-                              </button>
-
-                              {open && !i.canEdit && (
-                                <div className="space-y-2 border-t border-dashed border-neutral-300 bg-neutral-50/60 px-4 py-3 text-sm sm:px-5">
-                                  <div className="text-sm text-neutral-500">
-                                    {t("ex.addedBy", {
-                                      defaultValue: "Added by {{name}}",
-                                      name: i.createdByName,
-                                    })}
-                                  </div>
-                                  {i.status === "void" && (
-                                    <p className="text-sm italic text-neutral-500">
-                                      {t("ex.cancelledBy", {
-                                        defaultValue: "Cancelled by {{name}}",
-                                        name: i.voidedByName ?? "",
-                                      })}
-                                      {i.voidReason ? `: ${i.voidReason}` : ""}
-                                    </p>
-                                  )}
-                                  {i.status === "active" && !i.canVoid && (
-                                    <p className="text-sm text-neutral-500">
-                                      {t("ex.cancelAtSource", {
-                                        defaultValue:
-                                          "To cancel this, undo it where it was made: Staff for salaries and advances, Restock for deliveries.",
-                                      })}
-                                    </p>
-                                  )}
-                                  {i.canVoid && (
-                                    <Button
-                                      variant="outline"
-                                      className="h-10 rounded-full px-5 text-red-700"
-                                      onClick={() => setDialog({ kind: "void", item: i })}
-                                    >
-                                      {t("ex.cancelBill", { defaultValue: "Cancel bill" })}
-                                    </Button>
-                                  )}
-                                </div>
-                              )}
-                            </li>
-                          )
-                        })}
+                        {list.map((i) => (
+                          <Row
+                            key={i.id}
+                            i={i}
+                            archived={false}
+                            open={openId === i.id}
+                            onToggle={() => setOpenId(openId === i.id ? null : i.id)}
+                            onEdit={() => setDialog({ kind: "bill", item: i })}
+                            onVoid={() => setDialog({ kind: "void", item: i })}
+                          />
+                        ))}
                       </ul>
                     </Surface>
                   </section>

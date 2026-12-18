@@ -121,12 +121,32 @@ type Row = {
   supplier_name: string | null
 }
 
+// Cancelled entries stay for the month they were cancelled in (the Cancelled archive on the
+// Expenses page) and are cleared once a new month starts. Cancelled salary, advance and
+// delivery rows are only mirrors: the full history stays in Staff, Restock and the audit log.
+export async function clearOldCancelled(d1: D1Database) {
+  try {
+    const [y, m] = colomboDate().slice(0, 7).split("-").map(Number)
+    const monthStart = Date.UTC(y, m - 1, 1) - 5.5 * 3_600_000 // 12:00 am on the 1st, Sri Lanka
+    await d1
+      .prepare(
+        `DELETE FROM expenses
+         WHERE status = 'void' AND COALESCE(voided_at, created_at) < ?1`
+      )
+      .bind(monthStart)
+      .run()
+  } catch {
+    // never let a clean-up problem break the page
+  }
+}
+
 expenseRoutes.get("/", requireRole(BOSS), async (c) => {
   const actor = c.get("actor")
   const d1 = c.env.DB
   const month = c.req.query("month") ?? colomboDate().slice(0, 7)
   if (!validMonth(month)) return c.json({ error: "bad_request" }, 400)
 
+  await clearOldCancelled(d1)
   const hide = actor.role === "owner" ? "" : HIDE_BOSS_PAY
   const keys = Array.from({ length: 6 }, (_, i) =>
     shiftMonth(colomboDate().slice(0, 7), i - 5)

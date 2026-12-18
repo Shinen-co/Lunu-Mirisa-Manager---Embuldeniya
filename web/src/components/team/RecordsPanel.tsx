@@ -157,7 +157,7 @@ function CostChart({
             )}
           </div>
         </div>
-        <div className="flex gap-5 text-sm">
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
           <div>
             <div className="flex items-center gap-1.5 text-[11px] text-neutral-500">
               <span className="size-2 rounded-full bg-red-600" />
@@ -179,7 +179,7 @@ function CostChart({
         </div>
       </div>
 
-      <div className="relative ml-10 h-52" onMouseLeave={() => setHover(null)}>
+      <div className="relative ml-10 h-44 sm:h-52" onMouseLeave={() => setHover(null)}>
         {ticks.map((tick) => (
           <div
             key={tick}

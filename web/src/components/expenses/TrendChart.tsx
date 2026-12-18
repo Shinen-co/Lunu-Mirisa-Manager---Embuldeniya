@@ -111,7 +111,7 @@ export function TrendChart({
         </div>
       </div>
 
-      <div className="relative ml-10 h-48" onMouseLeave={() => setHover(null)}>
+      <div className="relative ml-10 h-40 sm:h-48" onMouseLeave={() => setHover(null)}>
         {ticks.map((tick) => (
           <div
             key={tick}

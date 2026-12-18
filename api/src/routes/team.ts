@@ -1152,7 +1152,7 @@ teamRoutes.post("/payments/:id/void", requireRole(BOSS), async (c) => {
       .bind(p.id, Date.now(), actor.name, reason || null),
   ]
   if (p.expense_id) {
-    stmts.push(d1.prepare(`UPDATE expenses SET status = 'void' WHERE id = ?1`).bind(p.expense_id))
+    stmts.push(d1.prepare(`UPDATE expenses SET status = 'void', voided_at = ?2, voided_by_name = ?3 WHERE id = ?1`).bind(p.expense_id, Date.now(), actor.name))
   }
   await d1.batch(stmts)
 

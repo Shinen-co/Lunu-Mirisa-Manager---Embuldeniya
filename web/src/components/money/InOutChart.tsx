@@ -88,7 +88,7 @@ export function InOutChart({
             {t("mo.chartHint", { defaultValue: "Hover or tap a month to look at it." })}
           </div>
         </div>
-        <div className="flex gap-5 text-sm">
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
           <div>
             <div className="flex items-center gap-1.5 text-xs text-neutral-500">
               <span className="size-2 rounded-full bg-emerald-600" />
@@ -118,7 +118,7 @@ export function InOutChart({
         </div>
       </div>
 
-      <div className="relative ml-10 h-52" onMouseLeave={() => setHover(null)}>
+      <div className="relative ml-10 h-44 sm:h-52" onMouseLeave={() => setHover(null)}>
         {ticks.map((tick) => (
           <div
             key={tick}
